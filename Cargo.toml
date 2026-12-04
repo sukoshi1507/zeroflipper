@@ -1,0 +1,27 @@
+[package]
+name = "zeroflipper"
+version = "0.4.0"
+edition = "2021"
+rust-version = "1.89"
+license = "MIT"
+description = "A demoscene pinball for the M5Stack CardputerZero, straight to the framebuffer"
+
+[dependencies]
+embedded-graphics = "0.8"
+evdev = "0.13"
+libc = "0.2"
+memmap2 = "0.9"
+png = "0.17"
+# starfield, copper bars, timeline, synth voices and PCM player of the ZeroStack family;
+# pinned by commit (tag v0.3.0): a tag can move, a commit cannot
+# the music engine of ZeroAIComposer: its release 0.6.1, pinned by commit
+zeroaicomposer-core = { git = "https://github.com/sukoshi1507/zeroaicomposer", rev = "1ba5912d694ab116e0926b5387d73045cd341fe4" }
+zerostack-cardputer3d = { git = "https://github.com/sukoshi1507/zerostack-cardputer3d", rev = "fc0c72d3a9fea25af8796290022ae689b77675ac" }
+
+[profile.release]
+# Small static binary for the device: link-time optimisation and no symbols.
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

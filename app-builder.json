@@ -1,0 +1,28 @@
+{
+  "app_name": "ZeroFlipper",
+  "package_name": "zeroflipper",
+  "version": "0.4.0",
+  "description": "A neon synthwave pinball for the CardputerZero",
+  "store": {
+    "summary": "A neon synthwave pinball with multiball, drawn straight to the framebuffer",
+    "description": "A neon synthwave pinball for the CardputerZero: a 320x600 table followed by the camera, three flippers, a plunger, three pop bumpers, slingshots, a spinner, a saucer and its three ball multiball, Z-E-R-O lamps with a skill shot, drop targets, a kickback, combos, nudge and tilt. Music written on the device by the engine of ZeroAIComposer, synthesised effects. French and English (F2).",
+    "categories": ["Games"],
+    "screenshots": ["screenshot/title.png", "screenshot/multiball.png", "screenshot/jackpot.png"],
+    "icon": "packaging/icon.png",
+    "license": "MIT",
+    "source_repo": "https://github.com/sukoshi1507/zeroflipper",
+    "author": { "github": "sukoshi1507", "display_name": "sukoshi1507" },
+    "share_code": "ZFLP",
+    "permissions": {
+      "camera": false,
+      "microphone": false,
+      "imu": false,
+      "network": false,
+      "additional_hardware": false,
+      "background_service": false,
+      "external_display": false
+    },
+    "locales": { "fr": { "title": "ZeroFlipper", "summary": "Un flipper néon synthwave avec multibille" } }
+  },
+  "bin_name": "zeroflipper"
+}
