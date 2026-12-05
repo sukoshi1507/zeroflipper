@@ -2,6 +2,7 @@
 //! Pictures in memory, in the format of the panel (RGB565), as `embedded-graphics` draw targets. The family's demo
 //! effects draw on them too, in 0xRRGGBB.
 
+use crate::cjk;
 use embedded_graphics::mono_font::iso_8859_1::{FONT_10X20, FONT_5X8, FONT_6X10};
 use embedded_graphics::mono_font::{MonoFont, MonoTextStyle};
 use embedded_graphics::pixelcolor::raw::RawU16;
@@ -9,7 +10,7 @@ use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{Circle, Line, PrimitiveStyle, Rectangle, Triangle};
 use embedded_graphics::text::{Baseline, Text};
-use zerostack_cardputer3d::Surface;
+use zerostack_cardputer3d::{mix, Surface};
 
 pub const W: usize = 320;
 pub const H: usize = 170;
@@ -42,8 +43,23 @@ impl Font {
             Font::Big => &FONT_10X20,
         }
     }
+    /// The side of the square cell of a Japanese or Chinese letter.
+    fn wide(self) -> i32 {
+        match self {
+            Font::Tiny => 10,
+            Font::Small => 11,
+            Font::Big => 18,
+        }
+    }
+    pub fn advance(self, c: char) -> i32 {
+        if cjk::is_wide(c) {
+            self.wide()
+        } else {
+            self.mono().character_size.width as i32
+        }
+    }
     pub fn width(self, text: &str) -> i32 {
-        text.chars().count() as i32 * self.mono().character_size.width as i32
+        text.chars().map(|c| self.advance(c)).sum()
     }
     pub fn height(self) -> i32 {
         self.mono().character_size.height as i32
@@ -141,6 +157,18 @@ impl Frame {
         }
     }
 
+    /// Copies the whole of `src` with its corner at (`x`, `y`).
+    pub fn blit(&mut self, src: &Frame, x: i32, y: i32) {
+        for sy in 0..src.h {
+            for sx in 0..src.w {
+                let (dx, dy) = (x + sx, y + sy);
+                if dx >= 0 && dy >= 0 && dx < self.w && dy < self.h {
+                    self.px[(dy * self.w + dx) as usize] = src.px[(sy * src.w + sx) as usize];
+                }
+            }
+        }
+    }
+
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32) {
         if w > 0 && h > 0 {
             let _ = self.fill_solid(&Rectangle::new(Point::new(x, y), Size::new(w as u32, h as u32)), rgb(c));
@@ -161,7 +189,29 @@ impl Frame {
     }
 
     pub fn text(&mut self, s: &str, x: i32, y: i32, font: Font, c: u32) {
-        let _ = Text::with_baseline(s, Point::new(x, y), MonoTextStyle::new(font.mono(), rgb(c)), Baseline::Top).draw(self);
+        let (mut x, mut rest) = (x, s);
+        while !rest.is_empty() {
+            let run = rest.find(cjk::is_wide).unwrap_or(rest.len());
+            let (latin, after) = rest.split_at(run);
+            if !latin.is_empty() {
+                let _ = Text::with_baseline(latin, Point::new(x, y), MonoTextStyle::new(font.mono(), rgb(c)), Baseline::Top).draw(self);
+                x += font.width(latin);
+            }
+            let mut chars = after.chars();
+            if let Some(wide) = chars.next() {
+                let side = font.wide();
+                // the cell is centred on the line of the Latin letters
+                let top = y + (font.height() - side) / 2;
+                cjk::glyph(wide, side, font == Font::Big, |dx, dy, cover| {
+                    let (px, py) = (x + dx, top + dy);
+                    if let Some(under) = self.at(px, py) {
+                        self.put(px, py, mix(under, c, f32::from(cover) / 255.0));
+                    }
+                });
+                x += side;
+            }
+            rest = chars.as_str();
+        }
     }
 
     /// Centred on `x`, with a black shadow.
@@ -176,7 +226,7 @@ impl Frame {
     #[allow(clippy::too_many_arguments)]
     pub fn logo(&mut self, s: &str, x: i32, y: i32, scale: i32, edge: u32, colour: impl Fn(i32) -> u32, bob: impl Fn(usize) -> i32) {
         let font = Font::Big;
-        let mut one = Frame::new(font.width("M"), font.height());
+        let mut one = Frame::new(font.wide().max(font.advance('M')), font.height());
         let mut buffer = [0u8; 4];
         let tall = one.h * scale;
         let mut left = x - font.width(s) * scale / 2 - tall / 12;
@@ -187,7 +237,17 @@ impl Frame {
             left = start;
             for (i, ch) in s.chars().enumerate() {
                 one.px.fill(0);
-                one.text(ch.encode_utf8(&mut buffer), 0, 0, font, 0xffffff);
+                let wide = font.advance(ch);
+                if cjk::is_wide(ch) {
+                    // hard edged: a half tone would grow into a blot once enlarged
+                    cjk::glyph(ch, wide, true, |dx, dy, cover| {
+                        if cover > 110 {
+                            one.put(dx, dy + (font.height() - wide) / 2, 0xffffff);
+                        }
+                    });
+                } else {
+                    one.text(ch.encode_utf8(&mut buffer), 0, 0, font, 0xffffff);
+                }
                 let top = y + bob(i);
                 for gy in 0..one.h {
                     for gx in 0..one.w {
@@ -208,7 +268,7 @@ impl Frame {
                         }
                     }
                 }
-                left += one.w * scale;
+                left += wide * scale;
             }
         }
     }

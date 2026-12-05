@@ -103,7 +103,41 @@ fn index(cue: Cue) -> usize {
         Cue::Saved => 27,
         Cue::Lost => 28,
         Cue::Over => 29,
+        Cue::Ship => 30,
+        Cue::Shield => 31,
+        Cue::Core => 32,
+        Cue::Jump => 33,
+        Cue::Act => 34,
+        Cue::Brick => 35,
+        Cue::Warp => 36,
+        Cue::Prize => 37,
+        Cue::Level => 38,
+        Cue::Key(i) => 39 + i.min(6),
+        Cue::Solo => 46,
+        Cue::Jam => 47,
+        Cue::Scratch => 48,
+        Cue::Stone(i) => 49 + i.min(4),
+        Cue::Wake => 54,
+        Cue::Wound => 55,
+        Cue::Slain => 56,
+        Cue::Breath => 57,
+        Cue::Well => 58,
+        Cue::Speaker(i) => 59 + i.min(1),
+        Cue::Thump => 61,
+        Cue::Spot => 62,
+        Cue::Encore => 63,
+        Cue::Backstage => 64,
     }
+}
+
+/// A struck string: the note, its octave and a little hammer.
+fn piano(note: i8) -> Sound {
+    Sound::new(0.5).sweep(0.0, 0.48, freq(note), freq(note), 0.36, Wave::Triangle).sweep(0.0, 0.3, freq(note + 12), freq(note + 12), 0.14, Wave::Sine).burst(0.0, 0.012, 0.3, 0.3)
+}
+
+/// A stone that rings like a bell.
+fn chime(note: i8) -> Sound {
+    Sound::new(0.75).sweep(0.0, 0.72, freq(note + 12), freq(note + 12), 0.3, Wave::Sine).sweep(0.0, 0.35, freq(note + 31), freq(note + 31), 0.12, Wave::Sine).sweep(0.0, 0.5, freq(note), freq(note), 0.14, Wave::Triangle)
 }
 
 fn all() -> Vec<Vec<i16>> {
@@ -144,6 +178,65 @@ fn all() -> Vec<Vec<i16>> {
         Sound::new(0.35).run(0.0, 0.12, &[74, 86], 0.18, 0.3, Square),
         Sound::new(0.8).sweep(0.0, 0.75, 520.0, 55.0, 0.4, Triangle).burst(0.1, 0.6, 0.18, 0.9),
         Sound::new(1.6).run(0.0, 0.28, &[69, 65, 62, 57], 0.45, 0.3, Square).sweep(1.1, 0.5, 110.0, 40.0, 0.35, Sine),
+        // a ship blows up
+        Sound::new(0.45).burst(0.0, 0.4, 0.75, 0.7).sweep(0.0, 0.2, 900.0, 90.0, 0.3, Square),
+        // a shield plate shatters
+        Sound::new(0.4).burst(0.0, 0.12, 0.5, 0.05).sweep(0.0, 0.35, 2900.0, 600.0, 0.25, Triangle).sweep(0.02, 0.3, 2100.0, 400.0, 0.2, Sine),
+        // the reactor hums back
+        Sound::new(0.3).sweep(0.0, 0.28, 130.0, 65.0, 0.5, Sine).sweep(0.0, 0.2, 392.0, 380.0, 0.2, Triangle),
+        // into the hyperspace
+        Sound::new(0.8).sweep(0.0, 0.55, 60.0, 2200.0, 0.3, Square).burst(0.35, 0.4, 0.45, 0.8).sweep(0.5, 0.3, 1400.0, 220.0, 0.25, Sine),
+        // an act begins: three calls of a horn
+        Sound::new(0.9).run(0.0, 0.13, &[62, 69, 74], 0.22, 0.3, Square).sweep(0.4, 0.45, freq(78), freq(78), 0.25, Square).sweep(0.4, 0.45, freq(69), freq(69), 0.2, Triangle),
+        // a brick breaks
+        Sound::new(0.1).burst(0.0, 0.05, 0.4, 0.2).sweep(0.0, 0.08, 620.0, 1240.0, 0.3, Square),
+        // down one pipe and up the other
+        Sound::new(0.55).run(0.0, 0.045, &[72, 67, 64, 60, 55, 60, 64, 67, 72, 79], 0.06, 0.3, Square),
+        // the slot rattles and pays
+        Sound::new(0.95).run(0.0, 0.06, &[76, 79, 76, 79, 76, 79, 76, 79], 0.04, 0.2, Square).run(0.55, 0.08, &[84, 88, 91], 0.2, 0.3, Square),
+        // the level is cleared
+        Sound::new(1.3).run(0.0, 0.1, &[60, 64, 67, 72, 76, 79, 84], 0.14, 0.28, Square).sweep(0.75, 0.5, freq(88), freq(88), 0.28, Square).sweep(0.75, 0.5, freq(72), freq(72), 0.25, Triangle),
+        // the seven keys: the blues scale of C
+        piano(60),
+        piano(63),
+        piano(65),
+        piano(66),
+        piano(67),
+        piano(70),
+        piano(72),
+        // a lick of a muted horn
+        Sound::new(0.9).run(0.0, 0.11, &[72, 75, 77, 78, 79, 82], 0.16, 0.26, Square).sweep(0.66, 0.22, freq(84), freq(83), 0.25, Square),
+        // the band joins in
+        Sound::new(1.2).run(0.0, 0.09, &[48, 55, 60, 63, 67, 70, 74, 79], 0.5, 0.2, Triangle).burst(0.7, 0.45, 0.3, 0.1),
+        // a hand on the record
+        Sound::new(0.45).sweep(0.0, 0.14, 180.0, 900.0, 0.3, Triangle).sweep(0.15, 0.12, 900.0, 150.0, 0.3, Triangle).sweep(0.28, 0.16, 150.0, 640.0, 0.28, Triangle).burst(0.0, 0.4, 0.2, 0.35),
+        // five stones that ring
+        chime(62),
+        chime(65),
+        chime(67),
+        chime(69),
+        chime(72),
+        // the roar of a waking dragon
+        Sound::new(1.1).sweep(0.0, 0.75, 70.0, 190.0, 0.3, Square).sweep(0.5, 0.55, 190.0, 55.0, 0.3, Square).burst(0.0, 1.05, 0.3, 0.08),
+        // a blow
+        Sound::new(0.4).sweep(0.0, 0.3, 420.0, 90.0, 0.34, Square).burst(0.0, 0.18, 0.45, 0.2),
+        // victory, and gold pouring
+        Sound::new(1.5).run(0.0, 0.12, &[62, 66, 69, 74, 69, 74, 78, 81], 0.2, 0.28, Triangle).run(0.95, 0.045, &[86, 90, 93, 98, 93, 90, 98, 102, 98, 105], 0.06, 0.16, Sine),
+        // fire
+        Sound::new(0.95).burst(0.0, 0.9, 0.34, 0.12).burst(0.1, 0.6, 0.18, 0.5).sweep(0.0, 0.8, 120.0, 80.0, 0.14, Triangle),
+        // drops falling in the well
+        Sound::new(0.8).sweep(0.0, 0.07, 500.0, 1300.0, 0.3, Sine).sweep(0.18, 0.07, 620.0, 1700.0, 0.26, Sine).sweep(0.4, 0.09, 420.0, 1100.0, 0.2, Sine),
+        // the two loudspeakers: a chord of a loud guitar on each
+        Sound::new(0.35).sweep(0.0, 0.33, freq(40), freq(40), 0.22, Square).sweep(0.0, 0.33, freq(47), freq(47), 0.16, Square).sweep(0.0, 0.33, freq(52), freq(52), 0.12, Square),
+        Sound::new(0.35).sweep(0.0, 0.33, freq(43), freq(43), 0.22, Square).sweep(0.0, 0.33, freq(50), freq(50), 0.16, Square).sweep(0.0, 0.33, freq(55), freq(55), 0.12, Square),
+        // the thump: soft, it comes often
+        Sound::new(0.18).sweep(0.0, 0.16, 95.0, 42.0, 0.22, Sine),
+        // the spot: a flash of brass
+        Sound::new(0.45).run(0.0, 0.05, &[76, 80, 83, 88], 0.2, 0.24, Square).burst(0.0, 0.1, 0.2, 0.6),
+        // the crowd roars and a chord rings
+        Sound::new(1.6).burst(0.0, 1.55, 0.3, 0.22).burst(0.2, 1.2, 0.16, 0.55).run(0.0, 0.12, &[52, 59, 64, 68, 71, 76], 0.7, 0.14, Square),
+        // a door, and two voices
+        Sound::new(0.5).burst(0.0, 0.07, 0.4, 0.15).sweep(0.12, 0.14, 330.0, 440.0, 0.24, Triangle).sweep(0.28, 0.2, 440.0, 392.0, 0.24, Triangle),
     ]
     .map(Sound::pcm)
     .into()
@@ -160,6 +253,10 @@ pub fn reel() -> Vec<i16> {
         Cue::Flipper, Cue::Knock, Cue::Bumper(0), Cue::Bumper(1), Cue::Bumper(2), Cue::Sling(0), Cue::Target, Cue::Lamp, Cue::Spin, Cue::Saucer,
         Cue::Eject, Cue::Lock, Cue::Multiball, Cue::MultiballOver, Cue::Jackpot, Cue::SuperJackpot, Cue::Multiplier, Cue::SkillShot,
         Cue::Combo(2), Cue::Combo(5), Cue::Kickback, Cue::Nudge, Cue::Warning, Cue::Tilt, Cue::Launch, Cue::Saved, Cue::Lost, Cue::Over,
+        Cue::Ship, Cue::Shield, Cue::Core, Cue::Jump, Cue::Act, Cue::Brick, Cue::Warp, Cue::Prize, Cue::Level,
+        Cue::Key(0), Cue::Key(2), Cue::Key(4), Cue::Key(6), Cue::Solo, Cue::Jam, Cue::Scratch,
+        Cue::Stone(0), Cue::Stone(2), Cue::Stone(4), Cue::Wake, Cue::Wound, Cue::Slain, Cue::Breath, Cue::Well,
+        Cue::Speaker(0), Cue::Speaker(1), Cue::Thump, Cue::Spot, Cue::Encore, Cue::Backstage,
     ];
     cues.iter().flat_map(|&c| pcm(c).iter().copied().chain(std::iter::repeat_n(0, RATE as usize / 3))).collect()
 }
@@ -171,13 +268,13 @@ mod tests {
     #[test]
     fn every_cue_has_a_sound_that_starts_and_ends_quietly() {
         let mut seen = 0;
-        for cue in [Cue::Flipper, Cue::Bumper(9), Cue::Combo(1), Cue::Combo(99), Cue::Tilt, Cue::Over] {
+        for cue in [Cue::Flipper, Cue::Bumper(9), Cue::Combo(1), Cue::Combo(99), Cue::Tilt, Cue::Over, Cue::Ship, Cue::Backstage] {
             let p = pcm(cue);
             assert!(p.iter().any(|s| s.unsigned_abs() > 2000), "{cue:?}");
             assert!(p[p.len() - 1].unsigned_abs() < 600, "{cue:?}");
             seen += 1;
         }
-        assert_eq!(seen, 6);
-        assert_eq!(all().len(), index(Cue::Over) + 1);
+        assert_eq!(seen, 8);
+        assert_eq!(all().len(), index(Cue::Backstage) + 1);
     }
 }

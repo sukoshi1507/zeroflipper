@@ -1,12 +1,14 @@
 [package]
 name = "zeroflipper"
-version = "0.5.0"
+version = "0.10.0"
 edition = "2021"
 rust-version = "1.89"
 license = "MIT"
 description = "A demoscene pinball for the M5Stack CardputerZero, straight to the framebuffer"
 
 [dependencies]
+# Japanese and Chinese letters out of the font of the system
+ab_glyph = "0.2"
 embedded-graphics = "0.8"
 evdev = "0.13"
 libc = "0.2"

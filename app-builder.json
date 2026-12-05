@@ -1,13 +1,13 @@
 {
   "app_name": "ZeroFlipper",
   "package_name": "zeroflipper",
-  "version": "0.5.0",
+  "version": "0.10.0",
   "description": "A neon synthwave pinball for the CardputerZero",
   "store": {
-    "summary": "A neon synthwave pinball with multiball, drawn straight to the framebuffer",
-    "description": "A neon synthwave pinball for the CardputerZero: a 320x600 table followed by the camera, three flippers, a plunger, three pop bumpers, slingshots, a spinner, a saucer and its three ball multiball, Z-E-R-O lamps with a skill shot, drop targets, a kickback, combos, nudge and tilt. On the Cardputers that have a motion sensor, a knock on the device nudges the table; the others use the keys. Music written on the device by the engine of ZeroAIComposer, synthesised effects. French and English (F2).",
+    "summary": "A pinball with six tables, from synthwave to a rock concert",
+    "description": "A pinball for the CardputerZero with six tables. Zero Stage, a concert: two loudspeakers that thump on the beat, a roaming follow spot and a crowd to work up until it calls for an encore. Zero Legends, a forest at night: light the standing stones to wake the dragon, dodge its fire and win its hoard. Zero Club, an Art Deco jazz room: a turning record that drags the ball, a piano keyboard and a jam session at the bar. Zero Arcade, in big pixels: a wall of bricks to break level after level, warp pipes and a mystery slot. Zero Odyssey, an original space opera in three acts: a squadron to shoot down, hyperspace jumps, a fortress with turning shields and a multiball finale. Neon, in synthwave dress: a 320x600 table followed by the camera, three flippers, a plunger, three pop bumpers, slingshots, a spinner, a saucer and its three ball multiball, Z-E-R-O lamps with a skill shot, drop targets, a kickback, combos, nudge and tilt. On the Cardputers that have a motion sensor, a knock on the device nudges the table; the others use the keys. Music written on the device by the engine of ZeroAIComposer, synthesised effects. French, English, Japanese and Simplified Chinese (F2).",
     "categories": ["Games"],
-    "screenshots": ["screenshot/title.png", "screenshot/multiball.png", "screenshot/jackpot.png"],
+    "screenshots": ["screenshot/title.png", "screenshot/multiball.png", "screenshot/jackpot.png", "screenshot/odyssey.png", "screenshot/choose.png", "screenshot/arcade.png", "screenshot/club.png", "screenshot/legends.png", "screenshot/stage.png", "screenshot/japanese.png"],
     "icon": "packaging/icon.png",
     "license": "MIT",
     "source_repo": "https://github.com/sukoshi1507/zeroflipper",
@@ -22,7 +22,7 @@
       "background_service": false,
       "external_display": false
     },
-    "locales": { "fr": { "title": "ZeroFlipper", "summary": "Un flipper néon synthwave avec multibille" } }
+    "locales": { "fr": { "title": "ZeroFlipper", "summary": "Un flipper à six tables, du synthwave au concert" }, "ja": { "title": "ZeroFlipper", "summary": "シンセウェーブからライブまで、六台のピンボール" }, "zh": { "title": "ZeroFlipper", "summary": "从合成器浪潮到摇滚现场，六张弹珠台" } }
   },
   "bin_name": "zeroflipper"
 }

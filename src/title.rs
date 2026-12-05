@@ -45,6 +45,7 @@ fn card_lines(scene: usize, lang: Lang, high: u32, sensor: bool) -> Vec<(String,
             (p("ZEROSTACK PRÉSENTE", "ZEROSTACK PRESENTS"), 0xffffff),
             (p("un flipper pour CardputerZero", "a pinball for the CardputerZero"), 0x80e8ff),
             (format!("{} {high:08}", p("MEILLEUR SCORE", "HIGH SCORE")), 0xffe060),
+            (p("Z / M : choisir la table", "Z / M: choose the table"), 0xff80c0),
         ],
         1 => vec![
             (p("Raquettes : Z à gauche, M à droite", "Flippers: Z on the left, M right"), 0xffffff),
@@ -154,16 +155,23 @@ pub fn render(f: &mut Frame, t: f32, lang: Lang, high: u32, sensor: bool) {
 
     // the sine scroller
     let text = lang.pick(
-        "     ZEROFLIPPER...  LE FLIPPER NÉON QUI TIENT DANS LA POCHE !  TROIS RAQUETTES, TROIS BUMPERS, UN TOURNIQUET ET UN TROU QUI GARDE LES BILLES...  SECOUEZ LE PLATEAU, MAIS GARE AU TILT !  APPUYEZ SUR ESPACE !     ",
-        "     ZEROFLIPPER...  THE NEON PINBALL THAT FITS IN YOUR POCKET!  THREE FLIPPERS, THREE BUMPERS, A SPINNER AND A HOLE THAT KEEPS YOUR BALLS...  SHAKE THE TABLE, BUT BEWARE OF THE TILT!  HIT SPACE!     ",
+        "     ZEROFLIPPER...  LE FLIPPER NÉON QUI TIENT DANS LA POCHE !  TROIS RAQUETTES, TROIS BUMPERS, UN TOURNIQUET ET UN TROU QUI GARDE LES BILLES...  SECOUEZ LE PLATEAU, MAIS GARE AU TILT !  ET AU PROGRAMME CE SOIR : ZERO ODYSSEY, UN SPACE OPERA EN TROIS ACTES, ZERO ARCADE, BRIQUES ET GROS PIXELS, ZERO CLUB, UN DISQUE QUI TOURNE DANS LA FUMÉE, ZERO LEGENDS, UN DRAGON SOUS LA LUNE, ET ZERO STAGE, FAITES MONTER LA SALLE...  APPUYEZ SUR ESPACE !     ",
+        "     ZEROFLIPPER...  THE NEON PINBALL THAT FITS IN YOUR POCKET!  THREE FLIPPERS, THREE BUMPERS, A SPINNER AND A HOLE THAT KEEPS YOUR BALLS...  SHAKE THE TABLE, BUT BEWARE OF THE TILT!  NOW SHOWING: ZERO ODYSSEY, A SPACE OPERA IN THREE ACTS, ZERO ARCADE, BRICKS AND BIG PIXELS, ZERO CLUB, A RECORD TURNING IN THE SMOKE, ZERO LEGENDS, A DRAGON UNDER THE MOON, AND ZERO STAGE, WORK UP THE CROWD...  HIT SPACE!     ",
     );
-    let step = Font::Big.width("M");
+    // letters are not all of one width
     let total = Font::Big.width(text);
     let offset = ((t * 90.0) as i32).rem_euclid(total);
-    let first = offset / step;
     let mut buffer = [0u8; 4];
-    for (i, ch) in text.chars().cycle().skip(first as usize).take(W / step as usize + 2).enumerate() {
-        let x = i as i32 * step - offset % step;
+    let mut left = -offset;
+    for ch in text.chars().cycle() {
+        let x = left;
+        left += Font::Big.advance(ch);
+        if x >= W as i32 {
+            break;
+        }
+        if left <= 0 {
+            continue;
+        }
         let y = 124 + ((t * 5.0 + x as f32 * 0.028).sin() * 6.0) as i32;
         let s = ch.encode_utf8(&mut buffer);
         f.text(s, x + 2, y + 2, Font::Big, 0x10021c);
@@ -176,7 +184,7 @@ pub fn render(f: &mut Frame, t: f32, lang: Lang, high: u32, sensor: bool) {
     for y in (0..153).step_by(3) {
         f.veil(0, y, W as i32, 1, 0x000000, 0.16);
     }
-    let keys = lang.pick("ESPACE JOUER  S SON  F FLASHS  F2 FR/EN  ÉCHAP QUITTER", "SPACE PLAY  S SOUND  F FLASHES  F2 FR/EN  ESC QUIT");
+    let keys = lang.pick("ESPACE JOUER  Z/M TABLES  S SON  F2 LANGUE  ÉCHAP QUITTER", "SPACE PLAY  Z/M TABLES  S SOUND  F2 LANGUAGE  ESC QUIT");
     f.centred(keys, 160, 159, Font::Tiny, if (t * 2.0).fract() < 0.7 { 0xffffff } else { CYAN });
 }
 
@@ -185,13 +193,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_card_fits_in_both_languages() {
-        for lang in [Lang::Fr, Lang::En] {
+    fn every_card_fits_in_every_language() {
+        for lang in [Lang::Fr, Lang::En, Lang::Ja, Lang::Zh] {
             for scene in 0..SCENE_BARS.len() {
                 for (s, _) in [false, true].into_iter().flat_map(|sensor| card_lines(scene, lang, 99_999_999, sensor)) {
                     assert!(Font::Small.width(&s) <= 244, "{s}");
                 }
             }
+            let keys = lang.pick("ESPACE JOUER  Z/M TABLES  S SON  F2 LANGUE  ÉCHAP QUITTER", "SPACE PLAY  Z/M TABLES  S SOUND  F2 LANGUAGE  ESC QUIT");
+            assert!(Font::Tiny.width(keys) <= 318, "{keys}");
         }
         let mut f = Frame::new(W as i32, H as i32);
         for start in TIMELINE.starts() {

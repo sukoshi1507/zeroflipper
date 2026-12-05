@@ -4,6 +4,7 @@
 //! game goes on with what it has; until the first one is ready, and when the player asks for it, ZeroFlipper's own
 //! "Neon Drain" ([`crate::tune`]) is heard. The title always keeps "Neon Drain", whose bars its show follows.
 
+use crate::table::{TableId, TABLES};
 use crate::tune;
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -15,12 +16,21 @@ use zeroaicomposer_core::{song, sound};
 /// The choices of the G key: ZeroFlipper's own tune, then the styles of the engine.
 pub const GENRES: usize = 1 + ALL_STYLE_NAMES.len();
 pub const SYNTHWAVE: usize = 9;
+/// What the games of each table play at first.
+pub const FIRST_GENRE: [usize; TABLES.len()] = [SYNTHWAVE, 3, 1, 8, CELTIC, ROCK]; // 3: Classical, 1: Chiptune, 8: Jazz
 /// What the multiball plays, and what it plays when the game already plays that.
 const FRANTIC: [usize; 2] = [10, 6]; // Techno, Phonk
+/// The quiet styles, whose multiball plays funk instead.
+const QUIET: [usize; 5] = [2, 8, 11, 12, 14]; // Blues, Jazz, Reggae, Bossa, Lo-fi
+const FUNK: usize = 13;
+/// Folk turns to Celtic during a multiball, and Celtic to Rock.
+const FOLK: usize = 4;
+const ROCK: usize = 15;
+const CELTIC: usize = 16;
 
-pub fn genre_name(genre: usize) -> &'static str {
+pub fn genre_name(table: TableId, genre: usize) -> &'static str {
     match genre {
-        0 => "NEON DRAIN",
+        0 => ["NEON DRAIN", "OPENING NIGHT", "INSERT COIN", "LAST CALL", "THE OLD STONES", "SOUNDCHECK"][table.index()],
         g => ALL_STYLE_NAMES[(g - 1) % ALL_STYLE_NAMES.len()],
     }
 }
@@ -62,7 +72,7 @@ pub fn compose(genre: usize, seed: u64) -> (Vec<i16>, u16) {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Slot {
-    Own,
+    Own(TableId),
     Game,
     Multiball,
 }
@@ -79,7 +89,15 @@ fn worker(orders: Receiver<Order>, done: Sender<(Slot, usize, Track)>) {
     // SAFETY: only lowers the priority of this thread.
     unsafe { libc::nice(10) };
     for o in orders {
-        let (pcm, bpm) = if o.slot == Slot::Own { (tune::pcm().to_vec(), tune::BPM.round() as u16) } else { compose(o.genre, o.seed) };
+        let (pcm, bpm) = match o.slot {
+            Slot::Own(TableId::Neon) => (tune::pcm().to_vec(), tune::BPM.round() as u16),
+            Slot::Own(TableId::Odyssey) => (tune::overture().to_vec(), tune::MARCH_BPM),
+            Slot::Own(TableId::Arcade) => (tune::coin().to_vec(), tune::COIN_BPM),
+            Slot::Own(TableId::Club) => (tune::last_call().to_vec(), tune::SWING_BPM),
+            Slot::Own(TableId::Legends) => (tune::old_stones().to_vec(), tune::JIG_BPM),
+            Slot::Own(TableId::Stage) => (tune::soundcheck().to_vec(), tune::ROCK_BPM),
+            _ => compose(o.genre, o.seed),
+        };
         if done.send((o.slot, o.genre, Track::new(o.id, pcm, bpm))).is_err() {
             return;
         }
@@ -90,7 +108,9 @@ pub struct Jukebox {
     orders: Sender<Order>,
     done: Receiver<(Slot, usize, Track)>,
     pub genre: usize,
-    own: Option<Track>,
+    pub table: TableId,
+    /// The tune of each table.
+    own: [Option<Track>; TABLES.len()],
     /// The piece of the games and that of the multiball, each with its genre.
     game: Option<(usize, Track)>,
     multiball: Option<(usize, Track)>,
@@ -99,16 +119,26 @@ pub struct Jukebox {
 }
 
 fn frantic(genre: usize) -> usize {
-    FRANTIC[usize::from(genre == FRANTIC[0])]
+    if genre == FOLK {
+        CELTIC
+    } else if genre == CELTIC {
+        ROCK
+    } else if QUIET.contains(&genre) {
+        FUNK
+    } else {
+        FRANTIC[usize::from(genre == FRANTIC[0])]
+    }
 }
 
 impl Jukebox {
-    pub fn new(genre: usize, seed: u64) -> Jukebox {
+    pub fn new(table: TableId, genre: usize, seed: u64) -> Jukebox {
         let (orders, inbox) = channel();
         let (outbox, done) = channel();
         std::thread::spawn(move || worker(inbox, outbox));
-        let mut j = Jukebox { orders, done, genre: genre % GENRES, own: None, game: None, multiball: None, next_id: 0, seed };
-        j.ask(Slot::Own, 0);
+        let mut j = Jukebox { orders, done, genre: genre % GENRES, table, own: Default::default(), game: None, multiball: None, next_id: 0, seed };
+        for t in TABLES {
+            j.ask(Slot::Own(t), 0);
+        }
         j.refresh();
         j
     }
@@ -127,9 +157,10 @@ impl Jukebox {
         }
     }
 
-    pub fn set_genre(&mut self, genre: usize) {
-        if genre % GENRES != self.genre {
-            self.genre = genre % GENRES;
+    /// The table and the genre of its games.
+    pub fn set(&mut self, table: TableId, genre: usize) {
+        if table != self.table || genre % GENRES != self.genre {
+            (self.table, self.genre) = (table, genre % GENRES);
             (self.game, self.multiball) = (None, None);
             self.refresh();
         }
@@ -140,7 +171,7 @@ impl Jukebox {
         let mut news = None;
         while let Ok((slot, genre, track)) = self.done.try_recv() {
             match slot {
-                Slot::Own => self.own = Some(track),
+                Slot::Own(t) => self.own[t.index()] = Some(track),
                 // a piece of a genre the player has since left is dropped
                 Slot::Game if genre == self.genre => {
                     news = Some(track.bpm);
@@ -153,13 +184,17 @@ impl Jukebox {
         news
     }
 
-    /// What should be heard now.
-    pub fn track(&self, title: bool, multiball: bool) -> Option<&Track> {
-        if title || self.genre == 0 {
-            return self.own.as_ref();
+    /// What should be heard now: the tune of a table when `show` names it (on its title), else the music of the game.
+    pub fn track(&self, show: Option<TableId>, multiball: bool) -> Option<&Track> {
+        let own = |t: TableId| self.own[t.index()].as_ref();
+        if let Some(t) = show {
+            return own(t);
+        }
+        if self.genre == 0 {
+            return own(self.table);
         }
         let wanted = if multiball { self.multiball.as_ref().or(self.game.as_ref()) } else { self.game.as_ref() };
-        wanted.map(|w| &w.1).or(self.own.as_ref())
+        wanted.map(|w| &w.1).or_else(|| own(self.table))
     }
 }
 
@@ -171,8 +206,13 @@ mod tests {
     #[test]
     fn the_engine_writes_a_loop_of_sound_the_same_for_the_same_seed() {
         let (a, bpm) = compose(SYNTHWAVE, 7);
-        assert_eq!(genre_name(SYNTHWAVE), "Synthwave");
-        assert_eq!((genre_name(FRANTIC[0]), genre_name(FRANTIC[1])), ("Techno", "Phonk"));
+        let name = |g| genre_name(TableId::Neon, g);
+        assert_eq!((name(SYNTHWAVE), genre_name(TableId::Odyssey, FIRST_GENRE[1])), ("Synthwave", "Classical"));
+        assert_eq!((name(FRANTIC[0]), name(FRANTIC[1]), name(FUNK)), ("Techno", "Phonk", "Funk"));
+        assert_eq!((name(FOLK), name(ROCK), name(CELTIC)), ("Folk", "Rock", "Celtic"));
+        assert_eq!((FIRST_GENRE[4], frantic(FOLK), frantic(CELTIC)), (CELTIC, CELTIC, ROCK));
+        assert_eq!(QUIET.map(name), ["Blues", "Jazz", "Reggae", "Bossa", "Lo-fi"]);
+        assert_eq!((name(FIRST_GENRE[3]), frantic(FIRST_GENRE[3])), ("Jazz", FUNK));
         assert!((60..=200).contains(&bpm));
         assert!(a.len() > 30 * sound::RATE as usize && a.iter().any(|s| s.unsigned_abs() > 8000));
         assert!(a == compose(SYNTHWAVE, 7).0 && a != compose(SYNTHWAVE, 8).0);
@@ -186,7 +226,7 @@ mod tests {
 
     #[test]
     fn the_own_tune_serves_until_a_piece_is_ready_and_the_title_keeps_it() {
-        let mut j = Jukebox::new(SYNTHWAVE, 1);
+        let mut j = Jukebox::new(TableId::Neon, SYNTHWAVE, 1);
         let start = Instant::now();
         let mut news = None;
         while news.is_none() || j.multiball.is_none() {
@@ -194,10 +234,10 @@ mod tests {
             assert!(start.elapsed() < Duration::from_secs(60));
             std::thread::sleep(Duration::from_millis(20));
         }
-        let ids = |title, multi| j.track(title, multi).unwrap().id;
-        assert_eq!(ids(true, false), 0);
-        assert!(ids(false, false) != 0 && ids(false, true) != ids(false, false));
-        j.set_genre(0);
-        assert_eq!(j.track(false, true).unwrap().id, 0);
+        let id = |show, multi| j.track(show, multi).unwrap().id;
+        assert_eq!((id(Some(TableId::Neon), false), id(Some(TableId::Odyssey), false)), (0, 1));
+        assert!(id(None, false) > 5 && id(None, true) != id(None, false));
+        j.set(TableId::Odyssey, 0);
+        assert_eq!(j.track(None, true).unwrap().id, 1);
     }
 }

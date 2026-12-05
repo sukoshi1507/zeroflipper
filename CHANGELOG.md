@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.10.0 (2026-12-05)
+
+- A sixth table, **Zero Stage**, a concert: two loudspeakers that thump on the beat and throw a near ball off, a follow
+  spot that roams the boards, a gauge of the crowd's hype that calls for an encore (a three ball multiball) when full,
+  drums for bumpers, a dressing room, an upper flipper on each side. Its own effects and its own theme, "Soundcheck";
+  its games play the Rock style at first.
+- **Japanese and Simplified Chinese** (F2, or the language of the system), drawn with the Noto Sans CJK of the system
+  (`fonts-noto-cjk`); without it the game stays in French and English. Names of tables and styles stay as they are.
+
+## 0.9.0 (2026-12-05, released within 0.10.0)
+
+- A fifth table, **Zero Legends**, a forest at night: five standing stones to light, which wakes a dragon that sways
+  over them and breathes fire down on the ball; three blows (one more each time) win its hoard, a three ball
+  multiball. A well that lights a rune, toadstools for bumpers, an upper flipper on the right. Its own effects (the
+  stones ring) and its own theme, "The Old Stones"; its games play the Celtic style at first, Folk turns to Celtic
+  and Celtic to Rock during a multiball.
+
+## 0.8.1 (2026-12-05, released within 0.10.0)
+
+- Zero Club gets an upper flipper, up on the left, with its guide; the bar moves to the right, across from it.
+
+## 0.8.0 (2026-12-05, released within 0.10.0)
+
+- A fourth table, **Zero Club**, an Art Deco jazz room: a great record that turns and drags the ball (staying on it
+  pays a solo), a keyboard of seven keys to light then a jam session to start at the bar (a three ball multiball),
+  the bar turning the record the other way, cymbals for bumpers. Its own effects (the keys play a
+  blues scale) and its own theme, "Last Call"; its games play the Jazz style at first, and a quiet style turns to
+  Funk during a multiball.
+
+## 0.7.0 (2026-12-05, released within 0.10.0)
+
+- A third table, **Zero Arcade**, in big pixels, all of it drawn for this game: a wall of 24 bricks (tougher level
+  after level, a three ball bonus stage when it falls), two pipes that cross, a mystery slot with its reel, arcade
+  buttons for bumpers, an upper flipper on each side, a countdown at the end. Its own effects and its own theme,
+  "Insert Coin"; its games play the Chiptune style at first.
+
+## 0.6.0 (2026-12-05, released within 0.10.0)
+
+- A second table, **Zero Odyssey**, a space opera in a picture house, all of it original: moons for bumpers, a
+  fortress behind turning shields, a squadron of ships, a docking bay with a tractor beam, a hyperspace mouth, an upper
+  flipper on the left. Three acts, then a multiball finale against the fortress; the credits roll at the end. Its own
+  effects and its own theme, "Opening Night"; its games play the Classical style at first.
+- The flipper keys on the title choose the table, shown whole and small. Each table keeps its best score and its music.
+- The very weakest tap of the plunger could still fall back: it now leaves the lane.
+
 ## 0.5.0 (2026-12-05)
 
 - On the Cardputers that have an accelerometer, a knock on the device nudges the table, with the same rules and tilt

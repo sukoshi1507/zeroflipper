@@ -31,4 +31,32 @@ by the name of the demo genre it borrows from: it speaks of the game). One Cargo
   BMI270 is found by name and read from sysfs (no root; 2.3 ms for three axes on the owner's device). Thresholds
   (4/6/9 m/s²) and the key guard: the owner tried 0.5.0 on the device and found it fine. The direction of a knock is not used: the
   axes are not calibrated (`--imu-log` records them); a knock pushes like the key, one way then the other.
+- Tables (0.6.0): table.rs holds them as data (`Table::of`); the bottom and the Z E R O lanes are shared and tuned,
+  do not change them for one table. A new table: `TableId`, its `Table`, its pictures (space.rs for Odyssey, render.rs
+  for Neon), its rules in `Game::handle`, its tune in tune.rs, a case in chooser.rs. The owner wants tables that differ
+  really, pictures first and elements too; agreed plan: one family of styles per later table (Arcade, Club, Légendes,
+  Scène).
+- Zero Odyssey evokes space opera and the picture house; **nothing from Star Wars** or any film (names, shapes, yellow
+  crawl, laser swords, tunes). Keep it that way.
+- Zero Arcade (0.7.0): same rule, nothing from any game (no known characters, no green pipes, own sprites). A brick
+  struck pops the ball off, or it would rest on the wall. Measured by random play per ball: bricks 14, pipes 1.6, slot
+  0.8; a wall cleared 0.8 times a game; no resting place.
+- Zero Club (0.8.0): the record drags by `GRIP`; keep it weak enough that no ball hangs on it against the slope
+  (tested from several places, both ways). The keyboard only arms the jam and the bar starts it: with the keys alone it
+  came 0.54 times a ball; now, by random play per ball: keys 17, solo 0.4, bar 0.3, jam 0.14; no resting place.
+- 0.8.1: the owner missed an upper flipper on the Club. Up on the left with the guide of Odyssey, the bar moved to the
+  right. Measured per ball: upper visits 4.8, keys 19, solo 0.5, bar 0.54, jam 0.2; no resting place.
+- Zero Legends (0.9.0): stones and dragon (`Table::lair`, `STONES`, `dragon()`; the dragon is solid only while
+  `World::awake`). Measured per ball: stones 9.4, wakes 0.36, blows 0.72, dragons beaten 0.17, well 0.54, upper visits
+  7.2; no resting place. The next table of the plan is Scène (Rock, Funk, Hip-Hop, Reggae), the last.
+- Zero Stage (0.10.0): `Table::gig`. Measured per ball: speakers 5.5, spot 4.2, dressing room 0.5, encore 0.27; no
+  resting place. With the spinner giving 4 hype the encore came too often; it gives 2. All the planned tables are done.
+- Languages (0.10.0): code carries French and English (`Lang::pick`); Japanese and Chinese are looked up from the
+  English in i18n.rs (a test reads the sources: add the source file to `SOURCES` when a new one has texts, and write
+  texts as two literals). cjk.rs draws them from the system's Noto Sans CJK (family convention), never required. The
+  translations are Claude's: **not proofread by a native speaker**. Letter widths differ: use `Font::width`/`advance`.
+- A flipper obeys the key of the side it hangs on (its `side`); `Table::funnels` lists the areas of the upper ones.
+- Measured by random play on Odyssey, per ball: ships 2.6, shields 2.9, jumps 1.2, dock 0.8, core 1.0, acts 0.54;
+  17% of games reach a finale; no resting place. The beam must stay on its side of the lane wall.
+- 0.10.0 released on 2026-12-05 (it carries 0.6.0 to 0.9.0, never released on their own).
 - Not done: M5 Store (share code ZFLP unchecked, it asks for a video).

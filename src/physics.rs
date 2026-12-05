@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-//! The balls, gravity, walls, bumpers, the three flippers, the saucer, the spinner and the kickback. The game runs at 60 frames a second and each frame is cut
+//! The balls, gravity, walls, bumpers, flippers, the saucer, the spinner, the kickback and what each table adds. The game runs at 60 frames a second and each frame is cut
 //! into [`SUBSTEPS`] steps: at the top speed the ball then moves less than its radius per step, so it cannot cross a
 //! wall, and a flipper cannot jump over it.
 
-use crate::table::{Kind, Table, BALL_R, BUMPERS, FLIPPERS, OUTLANE_X, POSTS, ROLLOVERS, SAUCER, SPINNER_X, SPINNER_Y, START, TARGETS};
+use crate::table::{brick, dragon, key, ship, Kind, Table, spot, MIDDLE, BALL_R, BEAT, SPEAKERS, SPOT_R, THUMP_REACH, BREATH_REACH, DRAGON_R, STONES, BRICKS, BRICK_H, BRICK_W, KEYS, LANE_X, OUTLANE_X, ROLLOVERS, SHIELDS, SHIPS, SHIP_R, START, TARGETS};
 
 pub const FPS: u32 = 60;
 pub const SUBSTEPS: u32 = 4;
@@ -56,6 +56,18 @@ impl Vec2 {
 const SAUCER_HOLD: f32 = 1.1;
 /// Faster than this, the ball jumps over the saucer.
 const SAUCER_CATCH: f32 = 520.0;
+/// How fast the record takes a ball along. Weak enough that nothing can hang still on it against the slope.
+const GRIP: f32 = 1.6;
+/// Seconds on the record that make a solo.
+const SOLO: f32 = 0.9;
+/// The dragon breathes this long after waking, then at this interval, for so long.
+const BREATH_FIRST: f32 = 2.5;
+const BREATH_EVERY: f32 = 5.0;
+const BREATH_LASTS: f32 = 0.9;
+/// What a thump of the loudspeakers adds to the speed of a ball near one.
+const THUMP: f32 = 190.0;
+/// The push of its fire, downwards.
+const BREATH_PUSH: f32 = 520.0;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Ball {
@@ -68,24 +80,21 @@ pub struct Ball {
     /// Frames it has hardly moved.
     pub still: u32,
     over_lamp: Option<usize>,
+    over_key: Option<usize>,
+    /// Steps spent on the record without leaving it.
+    groove: u32,
+    lit: bool,
 }
 
 impl Ball {
     pub fn new(pos: Vec2, vel: Vec2) -> Ball {
-        Ball { pos, vel, held: 0, cool: 0, still: 0, over_lamp: None }
+        Ball { pos, vel, held: 0, cool: 0, still: 0, over_lamp: None, over_key: None, groove: 0, lit: false }
     }
 
     pub fn waiting() -> Ball {
         Ball::new(vec2(START.0, START.1), STILL)
     }
 
-    /// A ball coming out of the saucer; `way` 0, 1 or 2 changes its direction.
-    pub fn ejected(way: u32) -> Ball {
-        let vel = [vec2(250.0, -90.0), vec2(190.0, 40.0), vec2(230.0, -210.0)][way as usize % 3];
-        let mut b = Ball::new(vec2(SAUCER.x, SAUCER.y), vel);
-        b.cool = FPS * SUBSTEPS * 3 / 4;
-        b
-    }
 }
 
 pub const FLIPPER_BASE_R: f32 = 5.0;
@@ -143,6 +152,32 @@ pub enum Event {
     Saucer,
     Eject,
     Kickback,
+    /// A ship of the squadron shot down.
+    Ship(usize),
+    /// A shield plate broken.
+    Shield(usize),
+    /// The reactor behind the shields.
+    Core,
+    /// Into the hyperspace, or a pipe, and out again.
+    Jump,
+    /// A brick of the wall struck; `true` when that broke it.
+    Brick(usize, bool),
+    /// A piano key rolled over.
+    Key(usize),
+    /// A long ride on the record.
+    Solo,
+    /// A standing stone struck.
+    Stone(usize),
+    /// A blow to the dragon.
+    Dragon,
+    /// It starts breathing fire.
+    Breath,
+    /// A loudspeaker struck.
+    Speaker(usize),
+    /// The beat: both of them thump.
+    Thump,
+    /// The ball passes into the follow spot.
+    Spot,
 }
 
 /// What happened, and where.
@@ -151,10 +186,21 @@ pub type Happened = (Event, Vec2);
 pub struct World {
     pub table: Table,
     pub balls: Vec<Ball>,
-    pub flippers: [Flipper; 3],
+    pub flippers: Vec<Flipper>,
     pub targets_down: [bool; TARGETS],
     /// The kickback in the left outlane is armed.
     pub kickback: bool,
+    /// Seconds the table has been running: the ships and the shields move by it.
+    pub secs: f32,
+    pub ships_down: [bool; SHIPS],
+    pub shields_down: [bool; SHIELDS],
+    /// Blows each brick still takes; 0 for gone.
+    pub bricks: [u8; BRICKS],
+    /// 1 or -1: which way the record turns, and the angle it has reached.
+    pub record_way: f32,
+    pub record_angle: f32,
+    /// Seconds since the dragon woke; `None` while it sleeps.
+    pub awake: Option<f32>,
 }
 
 /// The nearest point of the segment `a`-`b` to `p`, and how far along the segment it is (0 to 1).
@@ -219,17 +265,37 @@ const KNOCK: f32 = 230.0;
 
 impl World {
     pub fn new(table: Table) -> World {
-        World { table, balls: vec![Ball::waiting()], flippers: FLIPPERS.map(Flipper::new), targets_down: [false; TARGETS], kickback: true }
+        let flippers = table.flippers.iter().copied().map(Flipper::new).collect();
+        let bricks = [u8::from(table.wall); BRICKS];
+        World { bricks, record_way: 1.0, record_angle: 0.0, awake: None, table, balls: vec![Ball::waiting()], flippers, targets_down: [false; TARGETS], kickback: true, secs: 0.0, ships_down: [false; SHIPS], shields_down: [false; SHIELDS] }
+    }
+
+    /// A ball coming out of the saucer; `way` 0, 1 or 2 changes its direction.
+    pub fn ejected(&self, way: u32) -> Ball {
+        let (x, y) = self.table.throws[way as usize % 3];
+        let mut b = Ball::new(vec2(self.table.saucer.x, self.table.saucer.y), vec2(x, y));
+        b.cool = FPS * SUBSTEPS * 3 / 4;
+        b
     }
 
     /// The ball to watch: the lowest of the free ones.
     pub fn focus(&self) -> Ball {
         let free = self.balls.iter().filter(|b| b.held == 0).max_by(|a, b| a.pos.y.total_cmp(&b.pos.y));
-        free.or(self.balls.first()).copied().unwrap_or_else(|| Ball::new(vec2(SAUCER.x, SAUCER.y), STILL))
+        free.or(self.balls.first()).copied().unwrap_or_else(|| Ball::new(vec2(self.table.saucer.x, self.table.saucer.y), STILL))
     }
 
     pub fn place_ball(&mut self) {
         self.balls = vec![Ball::waiting()];
+    }
+
+    /// While the dragon breathes: how far its fire has come, 0 to 1.
+    pub fn breath(&self) -> Option<f32> {
+        let since = self.awake? - BREATH_FIRST;
+        if since < 0.0 {
+            return None;
+        }
+        let into = since % BREATH_EVERY;
+        (into < BREATH_LASTS).then(|| (into / (BREATH_LASTS / 3.0)).min(1.0))
     }
 
     /// One frame of 1/60 s.
@@ -240,6 +306,30 @@ impl World {
     }
 
     fn step(&mut self, dt: f32, events: &mut Vec<Happened>) {
+        self.secs += dt;
+        if let Some(awake) = self.awake {
+            let breathing = self.breath().is_some();
+            self.awake = Some(awake + dt);
+            if !breathing && self.breath().is_some() {
+                let ((x, y), _) = dragon(awake);
+                events.push((Event::Breath, vec2(x, y)));
+            }
+        }
+        if let Some(r) = self.table.record {
+            self.record_angle = (self.record_angle + r.turn * self.record_way * dt).rem_euclid(std::f32::consts::TAU * 100.0);
+        }
+        if self.table.gig && (self.secs / BEAT) as u32 != ((self.secs - dt) / BEAT) as u32 {
+            events.push((Event::Thump, vec2(MIDDLE, SPEAKERS[0].y)));
+            for ball in self.balls.iter_mut().filter(|b| b.held == 0) {
+                for s in SPEAKERS {
+                    let away = ball.pos - vec2(s.x, s.y);
+                    let far = away.len();
+                    if far < THUMP_REACH && far > 1.0 {
+                        ball.vel = ball.vel + away * (THUMP / far);
+                    }
+                }
+            }
+        }
         for f in &mut self.flippers {
             f.swing(dt);
         }
@@ -262,9 +352,9 @@ impl World {
     fn step_ball(&mut self, ball: &mut Ball, dt: f32, events: &mut Vec<Happened>) {
         if ball.held > 0 {
             ball.held -= 1;
-            (ball.pos, ball.vel) = (vec2(SAUCER.x, SAUCER.y), STILL);
+            (ball.pos, ball.vel) = (vec2(self.table.saucer.x, self.table.saucer.y), STILL);
             if ball.held == 0 {
-                *ball = Ball::ejected(0);
+                *ball = self.ejected(0);
                 events.push((Event::Eject, ball.pos));
             }
             return;
@@ -272,6 +362,32 @@ impl World {
         ball.cool = ball.cool.saturating_sub(1);
         let before = ball.pos;
         ball.vel.y += GRAVITY * dt;
+        if let Some(r) = self.table.record {
+            let from = ball.pos - vec2(r.x, r.y);
+            if from.len() < r.r {
+                let wax = vec2(-from.y, from.x) * (r.turn * self.record_way);
+                ball.vel = ball.vel + (wax - ball.vel) * (GRIP * dt);
+                ball.groove += 1;
+                if ball.groove == (SOLO / dt) as u32 {
+                    events.push((Event::Solo, ball.pos));
+                }
+            } else {
+                ball.groove = 0;
+            }
+        }
+        if let (Some(awake), Some(strength)) = (self.awake, self.breath()) {
+            let ((x, y), _) = dragon(awake);
+            let down = ball.pos.y - y;
+            if down > 0.0 && down < BREATH_REACH * strength && (ball.pos.x - x).abs() < 8.0 + down * 0.3 {
+                ball.vel.y += BREATH_PUSH * dt;
+            }
+        }
+        // the beam of the bay draws the ball in, and slows it so that it does not just swing round
+        let away = vec2(self.table.saucer.x, self.table.saucer.y) - ball.pos;
+        let far = away.len();
+        if ball.cool == 0 && far < self.table.pull && far > 1.0 && ball.pos.x < LANE_X {
+            ball.vel = ball.vel * (1.0 - 2.5 * dt) + away * (1900.0 * (1.0 - far / self.table.pull) * dt / far);
+        }
         let speed = ball.vel.len();
         if speed > MAX_SPEED {
             ball.vel = ball.vel * (MAX_SPEED / speed);
@@ -307,19 +423,108 @@ impl World {
                 _ => {}
             }
         }
-        for p in POSTS {
+        for p in self.table.posts {
             if let Some((_, hit)) = collide(ball, vec2(p.x, p.y), p.r, Surface { bounce: 0.6, moving: STILL }) {
                 if hit > KNOCK / 2.0 {
                     events.push((Event::Knock(hit), vec2(p.x, p.y)));
                 }
             }
         }
-        for (i, b) in BUMPERS.iter().enumerate() {
+        for (i, b) in self.table.bumpers.iter().enumerate() {
             if let Some((n, _)) = collide(ball, vec2(b.x, b.y), b.r, Surface { bounce: 0.6, moving: STILL }) {
                 // a pop bumper throws the ball out, whatever its speed was
                 let out = ball.vel.dot(n);
                 ball.vel = ball.vel + n * (330.0 - out).max(0.0);
                 events.push((Event::Bumper(i), vec2(b.x, b.y)));
+            }
+        }
+        if let Some(fort) = self.table.fortress {
+            let centre = vec2(fort.core.x, fort.core.y);
+            for i in 0..SHIELDS {
+                if self.shields_down[i] {
+                    continue;
+                }
+                for w in fort.plate(i, self.secs).windows(2) {
+                    let (q, _) = nearest(vec2(w[0].0, w[0].1), vec2(w[1].0, w[1].1), ball.pos);
+                    let arm = q - centre;
+                    let moving = vec2(-arm.y, arm.x) * fort.turn;
+                    if collide(ball, q, 1.0, Surface { bounce: 0.55, moving }).is_some_and(|h| h.1 > 110.0) {
+                        self.shields_down[i] = true;
+                        events.push((Event::Shield(i), q));
+                        break;
+                    }
+                }
+            }
+            if let Some((n, _)) = collide(ball, centre, fort.core.r, Surface { bounce: 0.6, moving: STILL }) {
+                let out = ball.vel.dot(n);
+                ball.vel = ball.vel + n * (260.0 - out).max(0.0);
+                events.push((Event::Core, centre));
+            }
+        }
+        if self.table.squadron {
+            for i in 0..SHIPS {
+                if self.ships_down[i] {
+                    continue;
+                }
+                let ((x, y), speed) = ship(i, self.secs);
+                if collide(ball, vec2(x, y), SHIP_R, Surface { bounce: 0.6, moving: vec2(speed, 0.0) }).is_some_and(|h| h.1 > 40.0) {
+                    self.ships_down[i] = true;
+                    events.push((Event::Ship(i), vec2(x, y)));
+                }
+            }
+        }
+        if self.table.lair {
+            for (i, s) in STONES.iter().enumerate() {
+                if let Some((n, hit)) = collide(ball, vec2(s.x, s.y), s.r, Surface { bounce: 0.6, moving: STILL }) {
+                    if hit > 30.0 {
+                        ball.vel = ball.vel + n * 60.0;
+                        events.push((Event::Stone(i), vec2(s.x, s.y)));
+                    }
+                }
+            }
+            if let Some(awake) = self.awake {
+                let ((x, y), speed) = dragon(awake);
+                if let Some((n, hit)) = collide(ball, vec2(x, y), DRAGON_R, Surface { bounce: 0.5, moving: vec2(speed, 0.0) }) {
+                    if hit > 40.0 {
+                        // it shakes the ball off
+                        let out = ball.vel.dot(n);
+                        ball.vel = ball.vel + n * (200.0 - out).max(0.0);
+                        events.push((Event::Dragon, vec2(x, y)));
+                    }
+                }
+            }
+        }
+        if self.table.gig {
+            for (i, s) in SPEAKERS.iter().enumerate() {
+                if let Some((n, hit)) = collide(ball, vec2(s.x, s.y), s.r, Surface { bounce: 0.6, moving: STILL }) {
+                    if hit > 35.0 {
+                        ball.vel = ball.vel + n * 110.0;
+                        events.push((Event::Speaker(i), vec2(s.x, s.y)));
+                    }
+                }
+            }
+            let (x, y) = spot(self.secs);
+            let inside = (ball.pos - vec2(x, y)).len() < SPOT_R;
+            if inside && !ball.lit {
+                events.push((Event::Spot, ball.pos));
+            }
+            ball.lit = inside;
+        }
+        if self.table.wall {
+            for (i, left) in self.bricks.iter_mut().enumerate() {
+                if *left == 0 {
+                    continue;
+                }
+                let (x, y) = brick(i);
+                let q = vec2(ball.pos.x.clamp(x, x + BRICK_W), ball.pos.y.clamp(y, y + BRICK_H));
+                let Some((n, hit)) = collide(ball, q, 0.0, Surface { bounce: 0.5, moving: STILL }) else { continue };
+                if hit > 25.0 {
+                    // a brick pops the ball off: nothing comes to rest on the wall
+                    ball.vel = ball.vel + n * 70.0;
+                    *left -= 1;
+                    events.push((Event::Brick(i, *left == 0), vec2(x + BRICK_W / 2.0, y + BRICK_H / 2.0)));
+                    break;
+                }
             }
         }
         for f in &self.flippers {
@@ -333,11 +538,31 @@ impl World {
             events.push((Event::Rollover(i), ball.pos));
         }
         ball.over_lamp = lamp;
-        if (before.y - SPINNER_Y) * (ball.pos.y - SPINNER_Y) < 0.0 && ball.pos.x > SPINNER_X.0 && ball.pos.x < SPINNER_X.1 {
+        if self.table.keyboard {
+            let under = (0..KEYS).find(|&i| {
+                let (x, y) = key(i);
+                (ball.pos.x - x).abs() < 10.0 && (ball.pos.y - y).abs() < 9.0
+            });
+            if let Some(i) = under.filter(|_| under != ball.over_key) {
+                events.push((Event::Key(i), ball.pos));
+            }
+            ball.over_key = under;
+        }
+        let (line, span) = (self.table.spinner_y, self.table.spinner_x);
+        if (before.y - line) * (ball.pos.y - line) < 0.0 && ball.pos.x > span.0 && ball.pos.x < span.1 {
             events.push((Event::Spinner(ball.vel.y.abs()), ball.pos));
         }
-        let hole = vec2(SAUCER.x, SAUCER.y);
-        if ball.cool == 0 && (ball.pos - hole).len() < SAUCER.r && ball.vel.len() < SAUCER_CATCH {
+        for h in self.table.warps {
+            let mouth = vec2(h.mouth.x, h.mouth.y);
+            if ball.cool == 0 && (ball.pos - mouth).len() < h.mouth.r && (!h.rising || ball.vel.y < 0.0) {
+                (ball.pos, ball.vel) = (vec2(h.exit.0, h.exit.1), vec2(h.velocity.0, h.velocity.1));
+                (ball.cool, ball.over_lamp) = (FPS * SUBSTEPS / 2, None);
+                events.push((Event::Jump, mouth));
+                break;
+            }
+        }
+        let hole = vec2(self.table.saucer.x, self.table.saucer.y);
+        if ball.cool == 0 && (ball.pos - hole).len() < self.table.saucer.r && ball.vel.len() < SAUCER_CATCH {
             (ball.held, ball.pos, ball.vel) = ((SAUCER_HOLD / dt) as u32, hole, STILL);
             events.push((Event::Saucer, hole));
         }
@@ -352,10 +577,10 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::table::{DRAIN_Y, LANE_X, OUTLANE_X, SAUCER, SPINNER_Y};
+    use crate::table::{spot, BEAT, SPEAKERS, brick, dragon, key, TableId, BRICK_W, DRAIN_Y, OUTLANE_X, SAUCER, SPINNER_Y, TABLES};
 
     fn world() -> World {
-        World::new(Table::test())
+        World::new(Table::neon())
     }
 
     fn run(w: &mut World, secs: f32) -> Vec<Happened> {
@@ -501,8 +726,9 @@ mod tests {
             seed ^= seed << 5;
             (seed % 10_000) as f32 / 10_000.0
         };
-        let mut w = world();
-        w.balls = vec![Ball::waiting(), Ball::ejected(1), Ball::ejected(2)];
+        for id in TABLES {
+        let mut w = World::new(Table::of(id));
+        w.balls = vec![Ball::waiting(), w.ejected(1), w.ejected(2)];
         let mut events = Vec::new();
         let mut lost = 0;
         for frame in 0..300_000u32 {
@@ -523,16 +749,172 @@ mod tests {
             }
             w.frame(&mut events);
             events.clear();
-            for b in &mut w.balls {
+            if frame % 1800 == 0 {
+                (w.ships_down, w.shields_down) = ([false; SHIPS], [false; SHIELDS]);
+            }
+            for i in 0..w.balls.len() {
+                let again = w.ejected(lost + 1);
+                let b = &mut w.balls[i];
                 let p = b.pos;
                 assert!(p.x > 8.0 && p.x < 312.0 && p.y > 15.0, "frame {frame}: {p:?} {:?}", b.vel);
                 if p.y > DRAIN_Y {
                     lost += 1;
+                    *b = again;
                     w.targets_down = [false; TARGETS];
-                    *b = Ball::ejected(lost);
                 }
             }
         }
-        assert!(lost > 100, "{lost}");
+        assert!(lost > 100, "{id:?} {lost}");
+        }
+    }
+
+    #[test]
+    fn the_hyperspace_throws_the_ball_out_elsewhere() {
+        let mut w = World::new(Table::of(TableId::Odyssey));
+        let h = w.table.warps[0];
+        w.balls[0] = Ball::new(vec2(h.mouth.x, h.mouth.y + 14.0), vec2(0.0, -300.0));
+        let e = run(&mut w, 0.1);
+        assert!(e.iter().any(|h| h.0 == Event::Jump), "{e:?}");
+        assert!(w.balls[0].pos.y < 150.0 && w.balls[0].pos.x < h.exit.0, "{:?}", w.balls[0]);
+    }
+
+    #[test]
+    fn the_beam_of_the_bay_draws_a_passing_ball_in() {
+        let mut w = World::new(Table::of(TableId::Odyssey));
+        let bay = w.table.saucer;
+        w.balls[0] = Ball::new(vec2(bay.x - 20.0, bay.y - 6.0), vec2(0.0, 0.0));
+        let e = run(&mut w, 0.6);
+        assert!(e.iter().any(|h| h.0 == Event::Saucer), "{e:?} {:?}", w.balls[0]);
+        // thrown out, it gets away
+        run(&mut w, 1.4);
+        assert!(w.balls[0].held == 0 && (w.balls[0].pos - vec2(bay.x, bay.y)).len() > 36.0, "{:?}", w.balls[0]);
+    }
+
+    #[test]
+    fn the_weakest_launch_and_all_others_leave_the_lane_of_every_table() {
+        for (id, i) in TABLES.into_iter().flat_map(|id| (0..40).map(move |i| (id, i))) {
+            let mut w = World::new(Table::of(id));
+            w.secs = i as f32 * 0.37;
+            let low = crate::game::LAUNCH_MIN;
+            w.balls[0].vel = vec2(0.0, -(low + (MAX_SPEED - low) * i as f32 / 39.0));
+            let out = (0..300).any(|_| {
+                w.frame(&mut Vec::new());
+                w.balls[0].pos.x < LANE_X - 12.0
+            });
+            assert!(out, "{i}: {:?}", w.balls[0]);
+        }
+    }
+
+    #[test]
+    fn the_record_drags_a_ball_round_and_never_holds_it() {
+        let mut w = World::new(Table::of(TableId::Club));
+        let r = w.table.record.unwrap();
+        // let go above the middle, it is carried to the left of a record turning that way
+        w.balls[0] = Ball::new(vec2(r.x, r.y - 40.0), STILL);
+        run(&mut w, 0.15);
+        assert!(w.balls[0].vel.x > 15.0, "{:?}", w.balls[0]);
+        w.record_way = -1.0;
+        w.balls[0] = Ball::new(vec2(r.x, r.y - 40.0), STILL);
+        run(&mut w, 0.15);
+        assert!(w.balls[0].vel.x < -15.0, "{:?}", w.balls[0]);
+        // let go anywhere on it, it leaves in the end
+        for way in [-1.0, 1.0] {
+            for (x, y) in [(-48.0, 0.0), (48.0, 0.0), (-30.0, 20.0), (30.0, 20.0), (0.0, 40.0), (-10.0, -20.0)] {
+                let mut w = World::new(Table::of(TableId::Club));
+                w.record_way = way;
+                w.balls[0] = Ball::new(vec2(r.x + x, r.y + y), STILL);
+                run(&mut w, 6.0);
+                assert!((w.balls[0].pos - vec2(r.x, r.y)).len() > r.r, "{way} {x} {y}: {:?}", w.balls[0]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_ball_rolling_over_a_key_plays_it_once() {
+        let mut w = World::new(Table::of(TableId::Club));
+        let (x, y) = key(5);
+        w.balls[0] = Ball::new(vec2(x, y - 14.0), vec2(0.0, 60.0));
+        let played = run(&mut w, 0.25).iter().filter(|h| h.0 == Event::Key(5)).count();
+        assert_eq!(played, 1);
+    }
+
+    #[test]
+    fn the_dragon_is_only_there_awake_and_its_fire_pushes_down() {
+        let mut w = World::new(Table::of(TableId::Legends));
+        let ((x, y), _) = dragon(0.0);
+        w.balls[0] = Ball::new(vec2(x, y - 22.0), vec2(0.0, 200.0));
+        assert!(!run(&mut w, 0.1).iter().any(|h| h.0 == Event::Dragon));
+        w.awake = Some(0.0);
+        w.balls[0] = Ball::new(vec2(x, y - 22.0), vec2(0.0, 200.0));
+        assert!(run(&mut w, 0.1).iter().any(|h| h.0 == Event::Dragon));
+        // two balls fall under it, one before a breath and one during it
+        let fall = |from: f32| {
+            let mut w = World::new(Table::of(TableId::Legends));
+            w.awake = Some(from);
+            let ((x, y), _) = dragon(from);
+            w.balls[0] = Ball::new(vec2(x, y + 25.0), STILL);
+            run(&mut w, 0.15);
+            w.balls[0].vel.y
+        };
+        assert!(fall(BREATH_FIRST + 0.4) > fall(0.1) + 40.0, "{} {}", fall(BREATH_FIRST + 0.4), fall(0.1));
+        w.awake = Some(BREATH_FIRST - 0.05);
+        w.balls[0] = Ball::new(vec2(40.0, 400.0), STILL);
+        assert_eq!(run(&mut w, 0.2).iter().filter(|h| h.0 == Event::Breath).count(), 1);
+    }
+
+    #[test]
+    fn the_loudspeakers_thump_on_the_beat_and_the_spot_is_seen_once() {
+        let mut w = World::new(Table::of(TableId::Stage));
+        let s = SPEAKERS[0];
+        w.secs = BEAT - 0.01;
+        w.balls[0] = Ball::new(vec2(s.x + 30.0, s.y), STILL);
+        let heard = run(&mut w, 0.03);
+        assert_eq!(heard.iter().filter(|h| h.0 == Event::Thump).count(), 1);
+        assert!(w.balls[0].vel.x > 120.0, "{:?}", w.balls[0]);
+        let mut w = World::new(Table::of(TableId::Stage));
+        let (x, y) = spot(0.0);
+        w.balls[0] = Ball::new(vec2(x, y), STILL);
+        assert_eq!(run(&mut w, 0.05).iter().filter(|h| h.0 == Event::Spot).count(), 1);
+    }
+
+    #[test]
+    fn a_ball_breaks_a_brick_and_never_rests_on_the_wall() {
+        let mut w = World::new(Table::of(TableId::Arcade));
+        for i in [0, 3, 7] {
+            let (x, y) = brick(i);
+            w.balls[0] = Ball::new(vec2(x + BRICK_W / 2.0, y - 6.0), STILL);
+            let e = run(&mut w, 1.5);
+            assert!(e.iter().any(|h| h.0 == Event::Brick(i, true)), "{i}: {e:?}");
+        }
+        assert!(w.bricks.iter().filter(|b| **b == 0).count() >= 3);
+    }
+
+    #[test]
+    fn the_pipes_take_only_a_rising_ball_to_the_other_side() {
+        let mut w = World::new(Table::of(TableId::Arcade));
+        let pipe = w.table.warps[0];
+        w.balls[0] = Ball::new(vec2(pipe.mouth.x, pipe.mouth.y - 14.0), vec2(0.0, 100.0));
+        assert!(!run(&mut w, 0.1).iter().any(|h| h.0 == Event::Jump));
+        w.balls[0] = Ball::new(vec2(pipe.mouth.x, pipe.mouth.y + 14.0), vec2(0.0, -300.0));
+        assert!(run(&mut w, 0.1).iter().any(|h| h.0 == Event::Jump));
+        assert!(w.balls[0].pos.x > 180.0 && w.balls[0].pos.y < 150.0, "{:?}", w.balls[0]);
+    }
+
+    #[test]
+    fn a_hard_ball_breaks_a_shield_and_a_ship() {
+        let mut w = World::new(Table::of(TableId::Odyssey));
+        // from under the fortress, straight up through the squadron
+        let ((x, y), _) = ship(1, 0.0);
+        w.balls[0] = Ball::new(vec2(x, y + 16.0), vec2(0.0, -500.0));
+        let mut e = run(&mut w, 0.05);
+        assert!(e.iter().any(|h| h.0 == Event::Ship(1)) && w.ships_down[1], "{e:?}");
+        for k in 0..12 {
+            let mut w = World::new(Table::of(TableId::Odyssey));
+            w.secs = k as f32 * 0.5;
+            w.ships_down = [true; SHIPS];
+            w.balls[0] = Ball::new(vec2(151.0, 240.0), vec2(0.0, -600.0));
+            e.extend(run(&mut w, 0.15));
+        }
+        assert!(e.iter().any(|h| matches!(h.0, Event::Shield(_))) && e.iter().any(|h| h.0 == Event::Core), "{e:?}");
     }
 }

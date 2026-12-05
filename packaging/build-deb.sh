@@ -35,7 +35,7 @@ cat > "$STAGE/usr/share/APPLaunch/applications/$APP.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=ZeroFlipper
-Comment=A neon synthwave pinball
+Comment=A pinball with six tables
 Exec=/usr/bin/$APP
 Icon=share/images/$APP.png
 Terminal=false
@@ -55,12 +55,12 @@ Maintainer: sukoshi1507 <17269210+sukoshi1507@users.noreply.github.com>
 Installed-Size: ${SIZE}
 Section: games
 Priority: optional
-Recommends: pipewire-bin | alsa-utils
-Description: A neon synthwave pinball
- Pinball for the CardputerZero: a 320x600 table followed by the camera, three
- flippers, bumpers, slingshots, a spinner, drop targets, a saucer with a three
- ball multiball, and synthesised music and effects. Statically linked Rust
- build, drawn straight to the framebuffer, no network access.
+Recommends: pipewire-bin | alsa-utils, fonts-noto-cjk
+Description: A pinball with six tables
+ Pinball for the CardputerZero: six tables of 320x600 followed by the camera,
+ each with its own pictures, rules and music, in French, English, Japanese and
+ Chinese (the last two need fonts-noto-cjk). Statically linked Rust build,
+ drawn straight to the framebuffer, no network access.
 CONTROL
 mkdir -p "$ROOT/dist"
 dpkg-deb --root-owner-group --build "$STAGE" "$OUT"

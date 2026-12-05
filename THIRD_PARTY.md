@@ -1,8 +1,9 @@
 # Third parties
 
-embedded-graphics, evdev, libc, memmap2, png (MIT or Apache-2.0);
+ab_glyph (Apache-2.0), embedded-graphics, evdev, libc, memmap2, png (MIT or Apache-2.0);
 [zerostack-cardputer3d](https://github.com/sukoshi1507/zerostack-cardputer3d) (MIT). Fonts: the monospaced fonts of
-embedded-graphics. Pictures and music are made by this project's code. The checkered bouncing ball is a nod to the
+embedded-graphics, and for Japanese and Chinese the Noto Sans CJK installed on the system (SIL Open Font License),
+which is read from there and not shipped. Pictures and music are made by this project's code. The checkered bouncing ball is a nod to the
 Amiga "Boing" demo; no code or data from it is used.
 
 ## The music engine

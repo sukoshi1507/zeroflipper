@@ -3,8 +3,8 @@
 //! nudge and tilt, ball saver, end of ball bonus, the plunger and the camera. Whatever happens that is worth showing
 //! or hearing is put in [`Game::cues`].
 
-use crate::physics::{vec2, Ball, Event, Happened, Vec2, World, FPS};
-use crate::table::{Table, DRAIN_Y, HEIGHT, LANE_X, ROLLOVERS, SAUCER, TARGETS};
+use crate::physics::{vec2, Event, Happened, Vec2, World, FPS};
+use crate::table::{Table, TableId, BRICKS, KEYS, STONES, BRICK_COLS, DRAIN_Y, HEIGHT, LANE_X, ROLLOVERS, SHIELDS, SHIPS, TARGETS};
 
 pub const BALLS: u32 = 3;
 pub const VIEW_H: f32 = 170.0;
@@ -17,7 +17,7 @@ pub const MESSAGE_FRAMES: u32 = 2 * FPS + FPS / 2;
 /// Seconds of full charge of the plunger.
 const CHARGE_SECS: f32 = 1.0;
 /// Even a feeble strike sends the ball out of the lane.
-const LAUNCH_MIN: f32 = 650.0;
+pub const LAUNCH_MIN: f32 = 665.0;
 const LAUNCH_MAX: f32 = 850.0;
 /// A ball lost this soon after it reached the playfield is given back.
 const SAVE_FRAMES: u32 = 8 * FPS;
@@ -25,6 +25,19 @@ const MULTIBALL_SAVE: u32 = 12 * FPS;
 /// Major shots closer than this make a combo.
 const COMBO_FRAMES: u32 = 5 * FPS;
 const SKILL_FRAMES: u32 = 7 * FPS;
+/// Jumps into the hyperspace that make the second act.
+pub const JUMPS: u32 = 2;
+/// The squadron comes back this long after its last ship is shot down; the shields after theirs, outside the last act.
+const SHIPS_BACK: u32 = 3 * FPS;
+const SHIELDS_BACK: u32 = 7 * FPS;
+/// The hype that brings the encore.
+pub const HYPE_FULL: u32 = 100;
+/// The stones to light before the dragon wakes.
+pub const STONES_ALL: usize = STONES.len();
+/// The keys to light before the bar gives a jam session.
+pub const KEYS_ALL: usize = KEYS;
+/// A cleared wall is built again after this long.
+const WALL_BACK: u32 = 2 * FPS;
 /// What a nudge adds to the tilt meter, which empties by one a frame.
 const NUDGE: u32 = 3 * FPS;
 const TILT_AT: u32 = 2 * NUDGE + NUDGE / 2;
@@ -65,7 +78,46 @@ pub enum Message {
     Kickback,
     Warning,
     Tilt,
+    /// An act of the film begins, 1 to 3.
+    Act(u8),
+    CoreOpen,
+    Docked,
+    Finale,
+    Victory,
+    /// The wall is down: the bonus stage, towards this level.
+    Level(u32),
+    /// What the mystery slot gave.
+    Prize(Prize),
+    /// The whole keyboard is lit: the bar is waiting.
+    ToTheBar,
+    /// The jam session, a multiball.
+    Jam,
+    Solo,
+    /// The bar turned the record the other way.
+    Scratch,
+    /// All the runes are lit.
+    Wake,
+    /// The dragon beaten: its hoard, a multiball.
+    Hoard,
+    /// The well lit a rune.
+    Wish,
+    /// The crowd is full of it: a multiball.
+    Encore,
+    /// The ball played in the follow spot.
+    Spotlight,
 }
+
+/// The gifts of the mystery slot of the arcade.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prize {
+    Points(u32),
+    Multiplier,
+    Kickback,
+    /// A row of the wall falls.
+    Bomb,
+}
+
+const PRIZES: [Prize; 6] = [Prize::Points(2_000), Prize::Multiplier, Prize::Points(5_000), Prize::Bomb, Prize::Kickback, Prize::Points(10_000)];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cue {
@@ -94,6 +146,30 @@ pub enum Cue {
     Saved,
     Lost,
     Over,
+    Ship,
+    Shield,
+    Core,
+    Jump,
+    Act,
+    Brick,
+    Warp,
+    Prize,
+    Level,
+    Key(usize),
+    Solo,
+    Jam,
+    Scratch,
+    Stone(usize),
+    Wake,
+    Wound,
+    Slain,
+    Breath,
+    Well,
+    Speaker(usize),
+    Thump,
+    Spot,
+    Encore,
+    Backstage,
 }
 
 /// Something to show and to hear, where it happened on the table, and the points it brought (0 for none).
@@ -116,7 +192,40 @@ pub struct Controls {
     pub nudge: bool,
 }
 
+/// The film told on Zero Odyssey: the squadron, the jump, the fortress, then the finale, a multiball against it. After
+/// the finale the next episode starts over.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Film {
+    /// 1 to 3.
+    pub act: u8,
+    pub jumps: u32,
+    pub finale: bool,
+    /// Finales played.
+    pub episodes: u32,
+    /// Acts played to their end.
+    pub acts: u32,
+    ships_back: u32,
+    shields_back: u32,
+}
+
 pub struct Game {
+    pub film: Film,
+    pub keys_lit: [bool; KEYS],
+    pub stones_lit: [bool; STONES_ALL],
+    /// Blows the waking dragon has taken, frames it still flashes from the last, and how many were beaten.
+    pub wounds: u32,
+    pub dragon_flash: u8,
+    pub slain: u32,
+    /// The hype of the crowd, frames since the last thump (counting down), the flash of each loudspeaker, the encores.
+    pub hype: u32,
+    pub thump: u8,
+    pub speaker_flash: [u8; 2],
+    pub encores: u32,
+    /// The level of the arcade, from 1.
+    pub level: u32,
+    wall_back: u32,
+    /// Which gift the slot shows next.
+    prize: usize,
     pub world: World,
     pub camera: Camera,
     pub score: u32,
@@ -151,6 +260,7 @@ pub struct Game {
     /// Frames left of the flash of each bumper and slingshot.
     pub bumper_flash: [u8; 3],
     pub sling_flash: [u8; 2],
+    pub core_flash: u8,
     pub shake: u8,
     pub message: Option<(Message, u32)>,
     pub cues: Vec<Signal>,
@@ -159,8 +269,25 @@ pub struct Game {
 
 impl Game {
     pub fn new() -> Game {
+        Game::on(TableId::Neon)
+    }
+
+    pub fn on(table: TableId) -> Game {
         Game {
-            world: World::new(Table::test()),
+            film: Film { act: 1, ..Film::default() },
+            keys_lit: [false; KEYS],
+            stones_lit: [false; STONES_ALL],
+            wounds: 0,
+            dragon_flash: 0,
+            slain: 0,
+            hype: 0,
+            thump: 0,
+            speaker_flash: [0; 2],
+            encores: 0,
+            level: 1,
+            wall_back: 0,
+            prize: 0,
+            world: World::new(Table::of(table)),
             camera: Camera { y: Camera::MAX },
             score: 0,
             ball: 1,
@@ -188,6 +315,7 @@ impl Game {
             frames: 0,
             bumper_flash: [0; 3],
             sling_flash: [0; 2],
+            core_flash: 0,
             shake: 0,
             message: None,
             cues: Vec::new(),
@@ -254,8 +382,40 @@ impl Game {
         }
     }
 
+    /// The crowd likes it; when it has had enough it calls for an encore.
+    fn cheer(&mut self, by: u32, at: Vec2) {
+        if self.multiball || self.tilted {
+            return;
+        }
+        self.hype += by;
+        if self.hype >= HYPE_FULL {
+            self.hype = 0;
+            self.encores += 1;
+            self.award(Cue::Encore, at, 10_000 * self.encores);
+            self.start_multiball();
+            self.say(Message::Encore);
+        }
+    }
+
+    /// Blows it takes to beat the next dragon.
+    pub fn dragon_needs(&self) -> u32 {
+        (3 + self.slain).min(6)
+    }
+
+    /// Lights the rune of stone `i`; the last one wakes the dragon.
+    fn light_stone(&mut self, i: usize, at: Vec2) {
+        self.stones_lit[i] = true;
+        self.bonus += 2;
+        if self.stones_lit == [true; STONES_ALL] {
+            self.stones_lit = [false; STONES_ALL];
+            (self.world.awake, self.wounds) = (Some(0.0), 0);
+            self.say(Message::Wake);
+            self.award(Cue::Wake, at, 5_000);
+        }
+    }
+
     pub fn start_multiball(&mut self) {
-        let hole = vec2(SAUCER.x, SAUCER.y);
+        let hole = vec2(self.world.table.saucer.x, self.world.table.saucer.y);
         self.multiball = true;
         self.locks = 0;
         self.pending += MULTI - 1;
@@ -266,6 +426,15 @@ impl Game {
     }
 
     fn handle(&mut self, e: Event, at: Vec2) {
+        // on the stage the usual shots please the crowd too
+        if self.world.table.gig {
+            match e {
+                Event::Bumper(i) if self.bumper_flash[i] == 0 => self.cheer(2, at),
+                Event::Target(_) => self.cheer(3, at),
+                Event::Spinner(_) if self.spin < 2.0 => self.cheer(2, at),
+                _ => {}
+            }
+        }
         match e {
             Event::Knock(_) => self.cue(Cue::Knock, at, 0),
             Event::Bumper(i) => {
@@ -314,6 +483,140 @@ impl Game {
                 }
                 self.spin = (self.spin + speed / 28.0).min(30.0);
             }
+            Event::Stone(i) => {
+                if self.multiball {
+                    self.award(Cue::Stone(i), at, 1_000);
+                } else if self.world.awake.is_some() || self.stones_lit[i] || self.tilted {
+                    self.award(Cue::Stone(i), at, 100);
+                } else {
+                    self.award(Cue::Stone(i), at, 500);
+                    self.light_stone(i, at);
+                }
+            }
+            Event::Dragon => {
+                if self.dragon_flash > 0 {
+                    return;
+                }
+                self.dragon_flash = 20;
+                self.shake = self.shake.max(7);
+                self.shot(at);
+                if self.tilted {
+                    return;
+                }
+                self.wounds += 1;
+                self.bonus += 8;
+                self.award(Cue::Wound, at, 3_000);
+                if self.wounds >= self.dragon_needs() {
+                    self.slain += 1;
+                    (self.world.awake, self.wounds) = (None, 0);
+                    self.award(Cue::Slain, at, 20_000 * self.slain);
+                    self.start_multiball();
+                    self.say(Message::Hoard);
+                }
+            }
+            Event::Breath => self.cue(Cue::Breath, at, 0),
+            Event::Speaker(i) => {
+                if self.speaker_flash[i] == 0 {
+                    let points = if self.multiball { 1_500 } else { 200 };
+                    self.award(Cue::Speaker(i), at, points);
+                    self.shake = self.shake.max(5);
+                    self.bonus += 2;
+                    self.cheer(5, at);
+                }
+                self.speaker_flash[i] = 10;
+            }
+            Event::Thump => {
+                self.thump = 18;
+                self.cue(Cue::Thump, at, 0);
+            }
+            Event::Spot => {
+                let points = if self.multiball { 2_000 } else { 750 };
+                self.say(Message::Spotlight);
+                self.award(Cue::Spot, at, points);
+                self.cheer(8, at);
+            }
+            Event::Saucer if self.world.table.id == TableId::Stage => {
+                self.shot(at);
+                self.bonus += 5;
+                self.light_next(at);
+                if !self.tilted {
+                    self.award(Cue::Backstage, at, if self.multiball { 10_000 } else { 2_000 });
+                    self.cheer(14, at);
+                }
+            }
+            Event::Saucer if self.world.table.id == TableId::Legends => {
+                self.shot(at);
+                self.bonus += 5;
+                self.light_next(at);
+                if !self.tilted {
+                    self.award(Cue::Well, at, 2_000);
+                    // a wish: one more rune
+                    let dark = self.stones_lit.iter().position(|lit| !lit);
+                    if let Some(i) = dark.filter(|_| !self.multiball && self.world.awake.is_none()) {
+                        self.say(Message::Wish);
+                        self.light_stone(i, at);
+                    } else if !self.world.kickback {
+                        self.world.kickback = true;
+                        self.say(Message::Kickback);
+                    }
+                }
+            }
+            Event::Saucer if self.world.table.id == TableId::Club => {
+                self.light_next(at);
+                self.shot(at);
+                self.bonus += 5;
+                if !self.tilted && !self.multiball && self.keys_lit == [true; KEYS] {
+                    // the whole keyboard is lit: the band sits down at the bar and plays
+                    self.keys_lit = [false; KEYS];
+                    self.award(Cue::Jam, at, 10_000);
+                    self.start_multiball();
+                    self.say(Message::Jam);
+                } else if !self.tilted {
+                    // a round at the bar, and the record turns the other way
+                    self.world.record_way = -self.world.record_way;
+                    self.say(Message::Scratch);
+                    self.award(Cue::Scratch, at, 2_000);
+                }
+            }
+            Event::Key(i) => {
+                if self.multiball {
+                    self.award(Cue::Key(i), at, 1_000);
+                } else if self.keys_lit[i] || self.tilted {
+                    self.award(Cue::Key(i), at, 50);
+                } else {
+                    self.keys_lit[i] = true;
+                    self.bonus += 2;
+                    self.award(Cue::Key(i), at, 300);
+                    if self.keys_lit == [true; KEYS] {
+                        self.say(Message::ToTheBar);
+                    }
+                }
+            }
+            Event::Solo => {
+                self.say(Message::Solo);
+                self.bonus += 3;
+                self.shot(at);
+                self.award(Cue::Solo, at, 1_500);
+            }
+            Event::Saucer if self.world.table.id == TableId::Arcade => {
+                self.light_next(at);
+                self.shot(at);
+                self.bonus += 5;
+                if !self.tilted {
+                    self.open_slot(at);
+                }
+            }
+            Event::Saucer if self.world.table.id == TableId::Odyssey => {
+                self.light_next(at);
+                self.shot(at);
+                self.bonus += 5;
+                // docking mends the ship: the kickback is armed again
+                if !self.tilted {
+                    self.say(if self.world.kickback { Message::Docked } else { Message::Kickback });
+                    self.world.kickback = true;
+                    self.award(Cue::Saucer, at, 1_500);
+                }
+            }
             Event::Saucer => {
                 self.light_next(at);
                 self.shot(at);
@@ -341,6 +644,154 @@ impl Game {
                 self.shake = 10;
                 self.cue(Cue::Kickback, at, 0);
             }
+            Event::Ship(_) => {
+                self.award(Cue::Ship, at, 750);
+                self.bonus += 4;
+                if self.world.ships_down == [true; SHIPS] {
+                    self.film.ships_back = SHIPS_BACK;
+                    if self.film.act == 1 && !self.film.finale && !self.tilted {
+                        self.next_act(at);
+                    }
+                }
+            }
+            Event::Brick(_, broken) => {
+                let points = if broken { 150 } else { 50 } * self.level * if self.multiball { 2 } else { 1 };
+                self.award(Cue::Brick, at, points);
+                if broken {
+                    self.bonus += 1;
+                    self.wall_down(at);
+                }
+            }
+            Event::Jump if self.world.table.id == TableId::Arcade => {
+                self.award(Cue::Warp, at, 1_000);
+                self.light_next(at);
+                self.shot(at);
+                self.bonus += 4;
+            }
+            Event::Jump => {
+                self.award(Cue::Jump, at, 1_000);
+                self.light_next(at);
+                self.shot(at);
+                self.bonus += 4;
+                if self.film.act == 2 && !self.film.finale && !self.tilted {
+                    self.film.jumps += 1;
+                    if self.film.jumps >= JUMPS {
+                        self.next_act(at);
+                    }
+                }
+            }
+            Event::Shield(_) => {
+                self.award(Cue::Shield, at, 750);
+                self.bonus += 4;
+                if self.world.shields_down == [true; SHIELDS] {
+                    self.say(Message::CoreOpen);
+                    // in the last act they stay down until the reactor is hit
+                    self.film.shields_back = if self.film.act == 3 && !self.film.finale { 0 } else { SHIELDS_BACK };
+                }
+            }
+            Event::Core => {
+                if self.core_flash == 0 {
+                    if self.film.finale {
+                        self.say(Message::SuperJackpot);
+                        self.shake = 10;
+                        self.award(Cue::SuperJackpot, at, 25_000);
+                    } else if self.film.act == 3 && self.world.shields_down == [true; SHIELDS] && !self.tilted {
+                        self.film.acts += 1;
+                        self.film.finale = true;
+                        self.world.shields_down = [false; SHIELDS];
+                        self.shake = 14;
+                        self.award(Cue::Jackpot, at, 15_000);
+                        self.start_multiball();
+                        self.say(Message::Finale);
+                    } else {
+                        self.award(Cue::Core, at, 200);
+                    }
+                }
+                self.core_flash = 20;
+            }
+        }
+    }
+
+    /// The slot gives one of its gifts in turn, starting where the time puts it.
+    fn open_slot(&mut self, at: Vec2) {
+        self.prize = (self.prize + 1 + (self.frames / 97) as usize % 2) % PRIZES.len();
+        let prize = PRIZES[self.prize];
+        self.say(Message::Prize(prize));
+        let points = match prize {
+            Prize::Points(p) => p,
+            _ => 500,
+        };
+        self.award(Cue::Prize, at, points);
+        match prize {
+            Prize::Points(_) => {}
+            Prize::Multiplier => self.multiplier = (self.multiplier + 1).min(5),
+            Prize::Kickback => self.world.kickback = true,
+            Prize::Bomb => {
+                // the lowest row that still stands
+                if let Some(row) = self.world.bricks.chunks_mut(BRICK_COLS).rfind(|r| r.iter().any(|b| *b > 0)) {
+                    row.fill(0);
+                    self.shake = 12;
+                    self.wall_down(at);
+                }
+            }
+        }
+    }
+
+    /// If no brick is left: the next level, through a bonus stage with three balls.
+    fn wall_down(&mut self, at: Vec2) {
+        if self.world.bricks != [0; BRICKS] || self.wall_back > 0 {
+            return;
+        }
+        self.wall_back = WALL_BACK;
+        self.level += 1;
+        self.award(Cue::Level, at, 10_000 * (self.level - 1));
+        if !self.multiball && !self.tilted {
+            self.start_multiball();
+        }
+        self.say(Message::Level(self.level));
+    }
+
+    /// The wall comes back, tougher from the top as the levels go.
+    fn build_wall(&mut self) {
+        if self.wall_back > 0 {
+            self.wall_back -= 1;
+            if self.wall_back == 0 {
+                let tough = (self.level - 1).min(3) as usize;
+                self.world.bricks = std::array::from_fn(|i| if i / BRICK_COLS < tough { 2 } else { 1 });
+            }
+        }
+    }
+
+    fn next_act(&mut self, at: Vec2) {
+        self.film.acts += 1;
+        self.film.act += 1;
+        self.film.jumps = 0;
+        if self.film.act == 3 {
+            self.world.shields_down = [false; SHIELDS];
+        }
+        self.say(Message::Act(self.film.act));
+        self.award(Cue::Act, at, 5_000 * (self.film.episodes + 1));
+    }
+
+    /// What comes back by itself, and the end of the finale.
+    fn roll_film(&mut self) {
+        if self.film.ships_back > 0 {
+            self.film.ships_back -= 1;
+            if self.film.ships_back == 0 {
+                self.world.ships_down = [false; SHIPS];
+            }
+        }
+        if self.film.shields_back > 0 {
+            self.film.shields_back -= 1;
+            if self.film.shields_back == 0 {
+                self.world.shields_down = [false; SHIELDS];
+            }
+        }
+        if self.film.finale && !self.multiball && !self.over {
+            self.film = Film { act: 1, episodes: self.film.episodes + 1, acts: self.film.acts, ships_back: self.film.ships_back, ..Film::default() };
+            self.say(Message::Victory);
+            let at = self.world.focus().pos;
+            self.award(Cue::Act, at, 20_000);
         }
     }
 
@@ -358,9 +809,10 @@ impl Game {
             self.cue(Cue::Flipper, self.world.flippers[1].pivot, 0);
         }
         self.flipping = (left, right);
-        self.world.flippers[0].held = left;
-        self.world.flippers[1].held = right;
-        self.world.flippers[2].held = right;
+        // a flipper obeys the key of the side it hangs on
+        for f in &mut self.world.flippers {
+            f.held = if f.side > 0.0 { left } else { right };
+        }
         // the plunger: drawn back while held, from a fresh press only; let go, it strikes
         let ready = self.ready();
         if c.plunger_pressed && ready {
@@ -420,7 +872,8 @@ impl Game {
             let before = self.spin_angle.floor();
             self.spin_angle += self.spin / FPS as f32;
             if self.spin_angle.floor() > before {
-                let at = vec2(24.0, crate::table::SPINNER_Y);
+                let t = &self.world.table;
+                let at = vec2((t.spinner_x.0 + t.spinner_x.1) / 2.0, t.spinner_y);
                 self.award(Cue::Spin, at, 30);
             }
             self.spin *= 0.976;
@@ -432,7 +885,7 @@ impl Game {
         if self.pending > 0 {
             self.spawn_in = self.spawn_in.saturating_sub(1);
             if self.spawn_in == 0 {
-                let ball = Ball::ejected(self.pending);
+                let ball = self.world.ejected(self.pending);
                 self.world.balls.push(ball);
                 self.pending -= 1;
                 self.spawn_in = 36;
@@ -450,7 +903,19 @@ impl Game {
             self.drain();
         }
         self.unstick(c);
+        self.roll_film();
+        self.build_wall();
+        self.core_flash = self.core_flash.saturating_sub(1);
 
+        self.dragon_flash = self.dragon_flash.saturating_sub(1);
+        self.thump = self.thump.saturating_sub(1);
+        for f in &mut self.speaker_flash {
+            *f = f.saturating_sub(1);
+        }
+        // a quiet moment cools the crowd
+        if self.world.table.gig && !self.multiball && !self.ready() && self.frames.is_multiple_of(80) {
+            self.hype = self.hype.saturating_sub(1);
+        }
         for f in self.bumper_flash.iter_mut().chain(&mut self.sling_flash) {
             *f = f.saturating_sub(1);
         }
@@ -476,9 +941,11 @@ impl Game {
     /// A ball that found a place to sleep gets a push, unless the player is holding it on a flipper.
     fn unstick(&mut self, c: Controls) {
         let way = if self.frames.is_multiple_of(2) { 90.0 } else { -90.0 };
+        let upper: Vec<(bool, f32)> = self.world.flippers.iter().skip(2).map(|f| (if f.side > 0.0 { c.left } else { c.right }, f.pivot.x)).collect();
         for b in &mut self.world.balls {
             let waiting = b.pos.x > LANE_X && b.pos.y > 560.0;
-            let held = ((c.left || c.right) && b.pos.y > 500.0) || (c.right && b.pos.x > 240.0 && b.pos.y < 330.0);
+            let cradled = upper.iter().any(|&(up, x)| up && (b.pos.x - x).abs() < 50.0) && b.pos.y > 270.0 && b.pos.y < 330.0;
+            let held = ((c.left || c.right) && b.pos.y > 500.0) || cradled;
             b.still = if b.vel.len() < 8.0 && b.held == 0 && !waiting && !held { b.still + 1 } else { 0 };
             if b.still > 3 * FPS {
                 (b.still, b.vel) = (0, vec2(way, -200.0));
@@ -545,6 +1012,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::table::SAUCER;
 
     fn frames(g: &mut Game, n: u32, c: Controls) {
         for _ in 0..n {
@@ -674,6 +1142,143 @@ mod tests {
         g.handle(Event::Spinner(500.0), vec2(0.0, 0.0));
         frames(&mut g, 600, Controls::default());
         assert!(g.spin == 0.0 && g.score >= 300, "{}", g.score);
+    }
+
+    #[test]
+    fn the_film_goes_from_the_squadron_to_the_jump_to_the_fortress_and_its_finale() {
+        let mut g = Game::on(TableId::Odyssey);
+        g.saver_armed = false;
+        let at = vec2(100.0, 200.0);
+        // a jump before its act counts for nothing in the story
+        g.handle(Event::Jump, at);
+        assert_eq!((g.film.act, g.film.jumps), (1, 0));
+        g.world.ships_down = [true; SHIPS];
+        g.handle(Event::Ship(2), at);
+        assert_eq!((g.film.act, g.message.map(|m| m.0)), (2, Some(Message::Act(2))));
+        g.world.balls[0].pos = vec2(150.0, 300.0);
+        frames(&mut g, SHIPS_BACK, Controls::default());
+        assert_eq!(g.world.ships_down, [false; SHIPS]);
+        for _ in 0..JUMPS {
+            g.handle(Event::Jump, at);
+        }
+        assert_eq!(g.film.act, 3);
+        // the reactor behind raised shields is not the end
+        g.core_flash = 0;
+        g.handle(Event::Core, at);
+        assert!(!g.film.finale);
+        g.world.shields_down = [true; SHIELDS];
+        g.handle(Event::Shield(0), at);
+        g.core_flash = 0;
+        g.handle(Event::Core, at);
+        assert!(g.film.finale && g.multiball && g.world.shields_down == [false; SHIELDS]);
+        let before = g.score;
+        g.core_flash = 0;
+        g.handle(Event::Core, at);
+        assert!(g.score >= before + 25_000);
+        // the balls of the finale run out: the next episode
+        (g.multiball, g.pending) = (false, 0);
+        g.world.balls = vec![crate::physics::Ball::new(vec2(150.0, 300.0), vec2(0.0, 0.0))];
+        g.frame(Controls::default());
+        assert_eq!((g.film.act, g.film.finale, g.film.episodes, g.film.acts), (1, false, 1, 3));
+    }
+
+    #[test]
+    fn each_table_gives_its_upper_flippers_to_their_sides() {
+        for (id, left) in [(TableId::Neon, vec![false]), (TableId::Odyssey, vec![true]), (TableId::Arcade, vec![false, true]), (TableId::Club, vec![true]), (TableId::Legends, vec![false]), (TableId::Stage, vec![false, true])] {
+            let mut g = Game::on(id);
+            g.frame(Controls { left: true, ..Default::default() });
+            assert_eq!(g.world.flippers.iter().skip(2).map(|f| f.held).collect::<Vec<_>>(), left);
+        }
+    }
+
+    #[test]
+    fn the_whole_keyboard_then_the_bar_open_the_jam() {
+        let mut g = Game::on(TableId::Club);
+        let at = vec2(100.0, 348.0);
+        for i in 0..KEYS {
+            assert!(!g.multiball);
+            g.handle(Event::Key(i), at);
+            g.handle(Event::Key(0), at);
+        }
+        assert!(!g.multiball && g.keys_lit == [true; KEYS]);
+        let way = g.world.record_way;
+        g.handle(Event::Saucer, vec2(34.0, 208.0));
+        assert!(g.multiball && g.keys_lit == [false; KEYS] && g.world.record_way == way);
+        let before = g.score;
+        g.handle(Event::Key(3), at);
+        assert!(g.score >= before + 1_000);
+        let way = g.world.record_way;
+        g.handle(Event::Saucer, vec2(34.0, 208.0));
+        assert_eq!(g.world.record_way, -way);
+    }
+
+    #[test]
+    fn the_runes_wake_the_dragon_and_beating_it_opens_the_hoard() {
+        let mut g = Game::on(TableId::Legends);
+        let at = vec2(150.0, 270.0);
+        for i in 0..STONES_ALL - 1 {
+            g.handle(Event::Stone(i), at);
+        }
+        assert!(g.world.awake.is_none());
+        // the well grants the last one
+        g.handle(Event::Saucer, vec2(34.0, 208.0));
+        assert!(g.world.awake.is_some() && !g.multiball);
+        for n in 1..=3 {
+            g.dragon_flash = 0;
+            g.handle(Event::Dragon, at);
+            g.handle(Event::Dragon, at); // the same blow
+            assert_eq!(g.multiball, n == 3);
+        }
+        assert!(g.world.awake.is_none());
+        assert_eq!((g.slain, g.dragon_needs()), (1, 4));
+    }
+
+    #[test]
+    fn a_full_crowd_calls_for_an_encore() {
+        let mut g = Game::on(TableId::Stage);
+        let at = vec2(150.0, 250.0);
+        for _ in 0..(HYPE_FULL - 1) / 8 {
+            g.handle(Event::Spot, at);
+        }
+        assert!(!g.multiball && g.hype > 80);
+        g.handle(Event::Saucer, at);
+        assert!(g.multiball && g.hype == 0 && g.encores == 1);
+        g.handle(Event::Spot, at);
+        assert_eq!(g.hype, 0);
+    }
+
+    #[test]
+    fn a_cleared_wall_opens_the_bonus_stage_and_comes_back_tougher() {
+        let mut g = Game::on(TableId::Arcade);
+        g.saver_armed = false;
+        g.world.bricks = [0; BRICKS];
+        g.handle(Event::Brick(0, true), vec2(100.0, 170.0));
+        assert!(g.multiball && g.level == 2 && g.score >= 10_000);
+        g.world.balls[0].pos = vec2(150.0, 420.0);
+        frames(&mut g, 1, Controls::default());
+        frames(&mut g, WALL_BACK, Controls::default());
+        assert_eq!(g.world.bricks.iter().filter(|b| **b == 2).count(), BRICK_COLS);
+        assert!(g.world.bricks.iter().all(|b| *b > 0));
+    }
+
+    #[test]
+    fn the_slot_gives_all_its_gifts_and_its_bomb_takes_a_row() {
+        let mut g = Game::on(TableId::Arcade);
+        let mut seen = Vec::new();
+        for _ in 0..40 {
+            g.frames += 53;
+            g.world.bricks = [1; BRICKS];
+            g.world.kickback = false;
+            g.handle(Event::Saucer, vec2(151.0, 286.0));
+            let Some((Message::Prize(p), _)) = g.message else { panic!("{:?}", g.message) };
+            if p == Prize::Bomb {
+                assert_eq!(g.world.bricks.iter().filter(|b| **b == 0).count(), BRICK_COLS);
+            }
+            if !seen.contains(&p) {
+                seen.push(p);
+            }
+        }
+        assert_eq!(seen.len(), PRIZES.len());
     }
 
     #[test]
