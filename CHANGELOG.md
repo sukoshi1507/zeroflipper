@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0 (2026-12-05)
+
+- On the Cardputers that have an accelerometer, a knock on the device nudges the table, with the same rules and tilt
+  as the nudge keys. I sets how hard it must be, or turns it off. Without the sensor nothing changes.
+
 ## 0.4.0 (2026-12-05)
 
 First release.

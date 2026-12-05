@@ -38,7 +38,7 @@ fn boing(f: &mut Frame, cx: f32, cy: f32, r: f32, turn: f32) {
     }
 }
 
-fn card_lines(scene: usize, lang: Lang, high: u32) -> Vec<(String, u32)> {
+fn card_lines(scene: usize, lang: Lang, high: u32, sensor: bool) -> Vec<(String, u32)> {
     let p = |fr: &str, en: &str| lang.pick_owned(fr, en);
     match scene {
         0 => vec![
@@ -50,7 +50,12 @@ fn card_lines(scene: usize, lang: Lang, high: u32) -> Vec<(String, u32)> {
             (p("Raquettes : Z à gauche, M à droite", "Flippers: Z on the left, M right"), 0xffffff),
             (p("Espace : tenir, puis lâcher la bille", "Space: hold, then launch the ball"), 0xffe060),
             (p("B secouer  P pause  S son  F flashs", "B nudge  P pause  S sound  F flashes"), 0x80e8ff),
-            (p("T autre morceau  G genre musical", "T another piece  G kind of music"), 0xff80c0),
+            // the sensor is only spoken of where there is one
+            if sensor {
+                (p("T morceau  G genre  I coups réels", "T piece  G genre  I real knocks"), 0xff80c0)
+            } else {
+                (p("T autre morceau  G genre musical", "T another piece  G kind of music"), 0xff80c0)
+            },
         ],
         2 => vec![
             (p("Lettres Z-E-R-O : multiplicateur", "Z-E-R-O letters: multiplier"), 0xffffff),
@@ -98,7 +103,7 @@ fn scenery(f: &mut Frame, t: f32, kick: f32) {
     sw::palm(f, 303, 138, 66, -1, t);
 }
 
-pub fn render(f: &mut Frame, t: f32, lang: Lang, high: u32) {
+pub fn render(f: &mut Frame, t: f32, lang: Lang, high: u32, sensor: bool) {
     let show = t.rem_euclid(TIMELINE.length());
     let (scene, local) = TIMELINE.scene_at(show);
     let kick = TIMELINE.kick(show);
@@ -130,7 +135,7 @@ pub fn render(f: &mut Frame, t: f32, lang: Lang, high: u32) {
     f.veil(86, 51, 148, 12, NIGHT, 0.75);
     f.centred(lang.pick("*** LE FLIPPER NÉON ***", "*** THE NEON PINBALL ***"), 160, 53, Font::Tiny, if (t * 4.0).fract() < 0.8 { CYAN } else { 0xffffff });
 
-    let lines = card_lines(scene, lang, high);
+    let lines = card_lines(scene, lang, high, sensor);
     let h = lines.len() as i32 * 11 + 7;
     // the card slides in at each change
     let slide = ((1.0 - (local / 0.4).min(1.0)).powi(2) * 320.0) as i32;
@@ -183,14 +188,14 @@ mod tests {
     fn every_card_fits_in_both_languages() {
         for lang in [Lang::Fr, Lang::En] {
             for scene in 0..SCENE_BARS.len() {
-                for (s, _) in card_lines(scene, lang, 99_999_999) {
+                for (s, _) in [false, true].into_iter().flat_map(|sensor| card_lines(scene, lang, 99_999_999, sensor)) {
                     assert!(Font::Small.width(&s) <= 244, "{s}");
                 }
             }
         }
         let mut f = Frame::new(W as i32, H as i32);
         for start in TIMELINE.starts() {
-            render(&mut f, start + 1.0, Lang::Fr, 0);
+            render(&mut f, start + 1.0, Lang::Fr, 0, false);
         }
     }
 }

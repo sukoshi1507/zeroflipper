@@ -6,7 +6,7 @@ sunset, neon table over a floor in perspective, chrome lettering, synthesised ef
 by the engine of [ZeroAIComposer](https://github.com/sukoshi1507/zeroaicomposer).
 
 *En français :* un flipper pour le Cardputer Zero. **Z** et **M** pour les raquettes, **Espace** maintenu puis lâché
-pour lancer, **B** pour secouer le plateau, **H** pour l'aide, **P** pour la pause, **S** pour le son, **F** pour
+pour lancer, **B** pour secouer le plateau (ou un coup sur l’appareil, s’il a un capteur de mouvement), **H** pour l'aide, **P** pour la pause, **S** pour le son, **F** pour
 les flashs, **F2** pour la langue.
 
 ![title](screenshot/title.png) ![multiball](screenshot/multiball.png)
@@ -20,6 +20,8 @@ les flashs, **F2** pour la langue.
 | M, N, C, Right | the two right flippers |
 | Space, Enter | start; hold to draw the plunger, release to launch |
 | B, V, Up | nudge the table; three in a row tilt it |
+| knock on the device | the same, on the Cardputers that have a motion sensor (some have none) |
+| I | how hard the knock must be: firm, normal, light, off |
 | P | pause |
 | H (or Fn+H) | help (the title), and back |
 | S | all sound / effects only / silence |
@@ -75,7 +77,7 @@ the games already play techno) while the multiball lasts. The network and what i
     mise x rust@stable -- cargo test --release
     mise x rust@stable -- packaging/build-deb.sh     # dist/ZeroFlipper_<version>_rev1_arm64.deb
 
-On the device: `sudo apt install ./ZeroFlipper_0.4.0_rev1_arm64.deb`. To see what a picture costs there, run
+On the device: `sudo apt install ./ZeroFlipper_0.5.0_rev1_arm64.deb`. To see what a picture costs there, run
 `/usr/bin/zeroflipper --stats` from a shell (with the launcher stopped or not drawing).
 
 Without a device:
@@ -83,6 +85,7 @@ Without a device:
     target/release/zeroflipper --png out.png --scene play --at 8     # an automatic player, then the picture
     target/release/zeroflipper --demo-wav tune.wav
     target/release/zeroflipper --sfx-wav effects.wav
+    target/release/zeroflipper --imu-log 20          # on the device: readings of the accelerometer, knocks marked
     target/release/zeroflipper --music-wav piece.wav --genre 9 --seed 3
     target/release/zeroflipper --bench
 
@@ -91,7 +94,7 @@ Without a device:
 The screen is `$LV_LINUX_FBDEV_DEVICE`, else `/dev/fb_lcd`, else a 320x170 framebuffer, else `/dev/fb0`: the number of
 the panel's framebuffer changes between setups. The keyboard is `$LV_LINUX_KEYBOARD_DEVICE`, else the internal one, and
 is never grabbed. SIGTERM saves the best score and leaves; another app in front pauses the game. Without a key for two
-minutes the title freezes and a waiting ball pauses the game. Files written: `~/.config/zeroflipper/` (language, sound, flashes, genre),
+minutes the title freezes and a waiting ball pauses the game. Files written: `~/.config/zeroflipper/` (language, sound, flashes, genre, sensor),
 `~/.local/share/zeroflipper/highscore`. No network, no root.
 
 ## Not there yet

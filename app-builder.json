@@ -1,11 +1,11 @@
 {
   "app_name": "ZeroFlipper",
   "package_name": "zeroflipper",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "A neon synthwave pinball for the CardputerZero",
   "store": {
     "summary": "A neon synthwave pinball with multiball, drawn straight to the framebuffer",
-    "description": "A neon synthwave pinball for the CardputerZero: a 320x600 table followed by the camera, three flippers, a plunger, three pop bumpers, slingshots, a spinner, a saucer and its three ball multiball, Z-E-R-O lamps with a skill shot, drop targets, a kickback, combos, nudge and tilt. Music written on the device by the engine of ZeroAIComposer, synthesised effects. French and English (F2).",
+    "description": "A neon synthwave pinball for the CardputerZero: a 320x600 table followed by the camera, three flippers, a plunger, three pop bumpers, slingshots, a spinner, a saucer and its three ball multiball, Z-E-R-O lamps with a skill shot, drop targets, a kickback, combos, nudge and tilt. On the Cardputers that have a motion sensor, a knock on the device nudges the table; the others use the keys. Music written on the device by the engine of ZeroAIComposer, synthesised effects. French and English (F2).",
     "categories": ["Games"],
     "screenshots": ["screenshot/title.png", "screenshot/multiball.png", "screenshot/jackpot.png"],
     "icon": "packaging/icon.png",
@@ -16,7 +16,7 @@
     "permissions": {
       "camera": false,
       "microphone": false,
-      "imu": false,
+      "imu": true,
       "network": false,
       "additional_hardware": false,
       "background_service": false,

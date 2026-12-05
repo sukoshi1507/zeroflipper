@@ -3,7 +3,7 @@
 //!
 //!   zeroflipper [--stats] [--lang fr|en]
 //!   zeroflipper --png OUT.png [--scene title|play|hit|lock|multiball|jackpot|kickback|orbit|tilt|pause|over] [--after FRAMES] [--at SECONDS] [--lang fr|en]
-//!   zeroflipper --demo-wav OUT.wav | --sfx-wav OUT.wav | --music-wav OUT.wav [--genre 1..16] [--seed N] | --bench
+//!   zeroflipper --demo-wav OUT.wav | --sfx-wav OUT.wav | --music-wav OUT.wav [--genre 1..16] [--seed N] | --imu-log SECONDS | --bench
 //!
 //! The loop plays 60 frames a second, each of four physics steps. `--png` plays by itself for the given time and saves
 //! the picture (no screen, no keyboard). `--stats` prints, every five seconds, the time a frame costs.
@@ -13,6 +13,7 @@ mod fb;
 mod game;
 mod gfx;
 mod gh0st;
+mod imu;
 mod input;
 mod jukebox;
 mod physics;
@@ -28,6 +29,7 @@ use game::{Controls, Game, Signal};
 use gfx::{Frame, H, W};
 use gfx::Font;
 use jukebox::{Jukebox, GENRES, SYNTHWAVE};
+use imu::{Listening, Sense, Sensor};
 use input::{Action, Keys, LEFT, NUDGE, PLUNGER, RIGHT};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -111,6 +113,11 @@ struct App {
     toast: Option<(String, Instant)>,
     /// No flashes of the whole screen.
     calm: bool,
+    /// The accelerometer, on the devices that have one, and how it is listened to.
+    sensor: Option<Sensor>,
+    sense: Sense,
+    /// A knock on the device waits for the next step of the game.
+    knocked: bool,
     quit: bool,
     high: u32,
     title_since: Instant,
@@ -125,7 +132,8 @@ impl App {
         let sound = read(".config/zeroflipper/sound").map_or(Audio::All, |s| Audio::from_code(s.trim()));
         let calm = read(".config/zeroflipper/flashes").is_some_and(|s| s.trim() == "off");
         let genre = read(".config/zeroflipper/genre").and_then(|s| s.trim().parse().ok()).filter(|g| *g < GENRES).unwrap_or(SYNTHWAVE);
-        App { genre, fresh: false, toast: None, lang, game: None, helping: false, paused: false, sound, calm, quit: false, high, title_since: now, home }
+        let sense = read(".config/zeroflipper/imu").map_or_else(Sense::default, |s| Sense::from_code(s.trim()));
+        App { sensor: None, sense, knocked: false, genre, fresh: false, toast: None, lang, game: None, helping: false, paused: false, sound, calm, quit: false, high, title_since: now, home }
     }
 
     fn keep(&self, path: &str, text: &str) {
@@ -168,6 +176,18 @@ impl App {
                 self.tell(self.lang.pick_owned("COMPOSITION D'UN MORCEAU...", "COMPOSING A PIECE..."), now);
             }
             Action::NewTune => self.tell(self.lang.pick_owned("G : CHOISIR UN GENRE", "G: PICK A GENRE"), now),
+            Action::Sensor if self.sensor.is_some() => {
+                self.sense = self.sense.next();
+                self.keep(".config/zeroflipper/imu", self.sense.code());
+                let level = match self.sense {
+                    Sense::Low => self.lang.pick("PEU SENSIBLE", "FIRM"),
+                    Sense::Medium => self.lang.pick("NORMAL", "NORMAL"),
+                    Sense::High => self.lang.pick("TRÈS SENSIBLE", "LIGHT"),
+                    Sense::Off => self.lang.pick("COUPÉ", "OFF"),
+                };
+                self.tell(format!("{} : {level}", self.lang.pick("COUPS RÉELS", "REAL KNOCKS")), now);
+            }
+            Action::Sensor => {}
             Action::Flashes => {
                 self.calm = !self.calm;
                 self.keep(".config/zeroflipper/flashes", if self.calm { "off" } else { "on" });
@@ -207,11 +227,12 @@ impl App {
     fn step(&mut self, keys: &mut Keys, signals: &mut Vec<Signal>) {
         if self.on_title() || self.paused {
             keys.seen();
+            self.knocked = false;
             return;
         }
         let Some(g) = self.game.as_mut() else { return };
         let was_over = g.over;
-        g.frame(Controls { left: keys.down(&LEFT), right: keys.down(&RIGHT), plunger: keys.down(&PLUNGER), plunger_pressed: keys.pressed(&PLUNGER), nudge: keys.pressed(&NUDGE) });
+        g.frame(Controls { left: keys.down(&LEFT), right: keys.down(&RIGHT), plunger: keys.down(&PLUNGER), plunger_pressed: keys.pressed(&PLUNGER), nudge: keys.pressed(&NUDGE) || std::mem::take(&mut self.knocked) });
         signals.append(&mut g.cues);
         keys.seen();
         if g.over && !was_over {
@@ -225,7 +246,7 @@ impl App {
                 painter.calm = self.calm;
                 painter.draw(frame, g, self.lang, self.high.max(g.score), self.paused)
             }
-            _ => title::render(frame, now.duration_since(self.title_since).as_secs_f32(), self.lang, self.high),
+            _ => title::render(frame, now.duration_since(self.title_since).as_secs_f32(), self.lang, self.high, self.sensor.is_some()),
         }
         if let Some((line, _)) = self.toast.as_ref().filter(|t| now.saturating_duration_since(t.1) < Duration::from_secs(3)) {
             let w = Font::Tiny.width(line) + 14;
@@ -297,7 +318,7 @@ fn capture(args: &[String], out: &str, lang: Lang) {
     let seconds: f32 = arg_value(args, "--at").and_then(|s| s.parse().ok()).unwrap_or(3.0);
     let scene = arg_value(args, "--scene").unwrap_or_else(|| "title".into());
     if scene == "title" {
-        title::render(&mut frame, seconds, app.lang, 123_450);
+        title::render(&mut frame, seconds, app.lang, 123_450, args.iter().any(|a| a == "--sensor"));
     } else {
         let mut g = Game::new();
         let mut painter = render::Painter::new(&g.world.table);
@@ -385,13 +406,30 @@ fn bench() {
     println!("physics {:?}, table {:?} per frame (score {}, ball {})", sim / N, draw / N, g.score, g.ball);
     let at = Instant::now();
     for n in 0..300 {
-        title::render(&mut frame, n as f32 / 30.0, Lang::En, 0);
+        title::render(&mut frame, n as f32 / 30.0, Lang::En, 0, false);
     }
     println!("title {:?} per frame", at.elapsed() / 300);
 }
 
+/// Prints the readings of the accelerometer for some seconds and marks the knocks: to find the thresholds and axes.
+fn imu_log(seconds: f32) {
+    let sensor = Sensor::find(Path::new(imu::DEVICES)).unwrap_or_else(|| fail("no accelerometer on this device"));
+    let mut detector = imu::Detector::new(Sense::Medium.threshold().unwrap_or(6.0));
+    let start = Instant::now();
+    println!("ms,x,y,z,knock_x,knock_y,knock_z");
+    while start.elapsed().as_secs_f32() < seconds && !gh0st::quit_requested() {
+        let Some(a) = sensor.read() else { fail("the accelerometer stopped answering") };
+        let knock = detector.feed(a, Instant::now()).map_or_else(|| ",,".to_owned(), |j| format!("{:.2},{:.2},{:.2}", j[0], j[1], j[2]));
+        println!("{},{:.2},{:.2},{:.2},{knock}", start.elapsed().as_millis(), a[0], a[1], a[2]);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if let Some(seconds) = arg_value(&args, "--imu-log") {
+        return imu_log(seconds.parse().unwrap_or(10.0));
+    }
     if let Some(out) = arg_value(&args, "--demo-wav") {
         return std::fs::File::create(out).and_then(|mut f| f.write_all(&wav(tune::pcm()))).unwrap_or_else(|e| fail(&e.to_string()));
     }
@@ -429,6 +467,9 @@ fn run(lang: Lang, stats: bool) {
     });
     let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
     let mut app = App::new(home, lang, Instant::now());
+    app.sensor = Sensor::find(Path::new(imu::DEVICES));
+    // only while a ball can be played
+    let mut listening: Option<Listening> = None;
     let mut keys = Keys::default();
     let mut frame = Frame::new(W as i32, H as i32);
     let mut painter = render::Painter::new(&table::Table::test());
@@ -502,6 +543,17 @@ fn run(lang: Lang, stats: bool) {
         }
         let playing = !still && app.game.as_ref().is_some_and(|g| !g.over);
         shell.link.awake(!shell.behind && !idle && (playing || app.on_title()));
+        if !playing || app.on_title() || listening.as_ref().is_some_and(|l| l.sense != app.sense) {
+            listening = None;
+        }
+        if let Some(l) = listening.as_mut() {
+            app.knocked |= l.knocked(now, keys.moved);
+        } else if playing && !app.on_title() {
+            listening = app.sensor.as_ref().and_then(|s| Listening::start(s, app.sense));
+        }
+        if listening.as_ref().is_some_and(Listening::lost) {
+            (listening, app.sensor) = (None, None);
+        }
 
         if still {
             if !shell.behind && !drawn_still {
@@ -547,6 +599,7 @@ fn run(lang: Lang, stats: bool) {
         }
         std::thread::sleep(next.saturating_duration_since(Instant::now()));
     }
+    drop(listening);
     drop(mixer); // no player left behind
     app.record();
     // leave a black screen rather than the last picture
@@ -591,6 +644,18 @@ mod tests {
         let b = App::new(Some(dir.clone()), Lang::Fr, now);
         assert_eq!((b.high, b.lang, b.sound, b.calm, b.genre), (4200, Lang::En, Audio::Effects, true, SYNTHWAVE + 1));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn without_a_sensor_its_key_does_nothing_and_a_knock_nudges_once() {
+        let now = Instant::now();
+        let mut a = App::new(None, Lang::Fr, now);
+        a.act(Action::Sensor, now);
+        assert!(a.sense == Sense::Medium && a.toast.is_none());
+        a.act(Action::Go, now);
+        a.knocked = true;
+        a.step(&mut Keys::default(), &mut Vec::new());
+        assert!(!a.knocked);
     }
 
     /// The version is written in two files; they must agree.

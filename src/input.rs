@@ -26,6 +26,8 @@ pub enum Action {
     NewTune,
     /// The next kind of music.
     Genre,
+    /// The next sensitivity of the shake sensor, if there is one.
+    Sensor,
     Language,
     Screenshot,
 }
@@ -40,6 +42,7 @@ fn action(code: KeyCode) -> Option<Action> {
         KeyCode::KEY_F => Action::Flashes,
         KeyCode::KEY_T => Action::NewTune,
         KeyCode::KEY_G => Action::Genre,
+        KeyCode::KEY_I => Action::Sensor,
         KeyCode::KEY_F2 => Action::Language,
         KeyCode::KEY_SYSRQ => Action::Screenshot,
         _ => return None,
@@ -53,11 +56,16 @@ pub struct Keys {
     /// Went down since the last frame: a tap shorter than a frame still counts for one.
     tapped: Vec<KeyCode>,
     pub actions: Vec<Action>,
+    /// When a key last went down or up.
+    pub moved: Option<std::time::Instant>,
 }
 
 impl Keys {
     /// One key event: `value` 1 for a press, 0 for a release, 2 for the keyboard's auto-repeat (ignored).
     pub fn event(&mut self, code: KeyCode, value: i32) {
+        if value != 2 {
+            self.moved = Some(std::time::Instant::now());
+        }
         match value {
             1 => {
                 if !self.held.contains(&code) {

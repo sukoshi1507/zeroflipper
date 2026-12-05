@@ -27,4 +27,8 @@ by the name of the demo genre it borrows from: it speaks of the game). One Cargo
 - 0.4.0 released on 2026-12-05 after the owner tried it on the device ("parfait"). Publishing: version in Cargo.toml,
   Cargo.lock, app-builder.json and CHANGELOG, `packaging/build-deb.sh`, commit and push on main, tag `vX.Y.Z`, GitHub
   release with the `.deb`.
+- imu.rs: **some Cardputers have no IMU** (owner, 2026-12-05): everything must work and look right without it. The
+  BMI270 is found by name and read from sysfs (no root; 2.3 ms for three axes on the owner's device). Thresholds
+  (4/6/9 m/s²) and the key guard: the owner tried 0.5.0 on the device and found it fine. The direction of a knock is not used: the
+  axes are not calibrated (`--imu-log` records them); a knock pushes like the key, one way then the other.
 - Not done: M5 Store (share code ZFLP unchecked, it asks for a video).
