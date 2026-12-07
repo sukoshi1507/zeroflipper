@@ -54,7 +54,8 @@ by the name of the demo genre it borrows from: it speaks of the game). One Cargo
 - Languages (0.10.0): code carries French and English (`Lang::pick`); Japanese and Chinese are looked up from the
   English in i18n.rs (a test reads the sources: add the source file to `SOURCES` when a new one has texts, and write
   texts as two literals). cjk.rs draws them from the system's Noto Sans CJK (family convention), never required. The
-  translations are Claude's: **not proofread by a native speaker**. Letter widths differ: use `Font::width`/`advance`.
+  translations are Claude's; the owner reported on 2026-12-05 that their proofreading is OK. 0.10.0 is considered
+  final for the time being. Letter widths differ: use `Font::width`/`advance`.
 - A flipper obeys the key of the side it hangs on (its `side`); `Table::funnels` lists the areas of the upper ones.
 - Measured by random play on Odyssey, per ball: ships 2.6, shields 2.9, jumps 1.2, dock 0.8, core 1.0, acts 0.54;
   17% of games reach a finale; no resting place. The beam must stay on its side of the lane wall.
