@@ -3,7 +3,10 @@
 //! into [`SUBSTEPS`] steps: at the top speed the ball then moves less than its radius per step, so it cannot cross a
 //! wall, and a flipper cannot jump over it.
 
-use crate::table::{brick, dragon, key, ship, Kind, Table, spot, MIDDLE, BALL_R, BEAT, SPEAKERS, SPOT_R, THUMP_REACH, BREATH_REACH, DRAGON_R, STONES, BRICKS, BRICK_H, BRICK_W, KEYS, LANE_X, OUTLANE_X, ROLLOVERS, SHIELDS, SHIPS, SHIP_R, START, TARGETS};
+use crate::table::{
+    brick, dragon, key, ship, spot, Kind, Table, BALL_R, BEAT, BREATH_REACH, BRICKS, BRICK_H, BRICK_W, DRAGON_R, KEYS, LANE_X, MIDDLE, OUTLANE_X, ROLLOVERS,
+    SHIELDS, SHIPS, SHIP_R, SPEAKERS, SPOT_R, START, STONES, TARGETS, THUMP_REACH,
+};
 
 pub const FPS: u32 = 60;
 pub const SUBSTEPS: u32 = 4;
@@ -94,7 +97,6 @@ impl Ball {
     pub fn waiting() -> Ball {
         Ball::new(vec2(START.0, START.1), STILL)
     }
-
 }
 
 pub const FLIPPER_BASE_R: f32 = 5.0;
@@ -267,7 +269,20 @@ impl World {
     pub fn new(table: Table) -> World {
         let flippers = table.flippers.iter().copied().map(Flipper::new).collect();
         let bricks = [u8::from(table.wall); BRICKS];
-        World { bricks, record_way: 1.0, record_angle: 0.0, awake: None, table, balls: vec![Ball::waiting()], flippers, targets_down: [false; TARGETS], kickback: true, secs: 0.0, ships_down: [false; SHIPS], shields_down: [false; SHIELDS] }
+        World {
+            bricks,
+            record_way: 1.0,
+            record_angle: 0.0,
+            awake: None,
+            table,
+            balls: vec![Ball::waiting()],
+            flippers,
+            targets_down: [false; TARGETS],
+            kickback: true,
+            secs: 0.0,
+            ships_down: [false; SHIPS],
+            shields_down: [false; SHIELDS],
+        }
     }
 
     /// A ball coming out of the saucer; `way` 0, 1 or 2 changes its direction.
@@ -577,7 +592,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::table::{spot, BEAT, SPEAKERS, brick, dragon, key, TableId, BRICK_W, DRAIN_Y, OUTLANE_X, SAUCER, SPINNER_Y, TABLES};
+    use crate::table::{brick, dragon, key, spot, TableId, BEAT, BRICK_W, DRAIN_Y, OUTLANE_X, SAUCER, SPEAKERS, SPINNER_Y, TABLES};
 
     fn world() -> World {
         World::new(Table::neon())
@@ -727,44 +742,44 @@ mod tests {
             (seed % 10_000) as f32 / 10_000.0
         };
         for id in TABLES {
-        let mut w = World::new(Table::of(id));
-        w.balls = vec![Ball::waiting(), w.ejected(1), w.ejected(2)];
-        let mut events = Vec::new();
-        let mut lost = 0;
-        for frame in 0..300_000u32 {
-            if frame % 7 == 0 {
-                for f in &mut w.flippers {
-                    f.held = random() < 0.3;
+            let mut w = World::new(Table::of(id));
+            w.balls = vec![Ball::waiting(), w.ejected(1), w.ejected(2)];
+            let mut events = Vec::new();
+            let mut lost = 0;
+            for frame in 0..300_000u32 {
+                if frame % 7 == 0 {
+                    for f in &mut w.flippers {
+                        f.held = random() < 0.3;
+                    }
+                }
+                if frame % 900 == 0 {
+                    w.kickback = true;
+                }
+                for b in &mut w.balls {
+                    if b.pos.x > LANE_X && b.pos.y > 560.0 && b.vel.len() < 20.0 {
+                        b.vel = vec2(0.0, -(600.0 + 250.0 * random()));
+                    } else if b.vel.len() < 4.0 && b.held == 0 && random() < 0.02 {
+                        b.vel = vec2(random() * 200.0 - 100.0, -150.0);
+                    }
+                }
+                w.frame(&mut events);
+                events.clear();
+                if frame % 1800 == 0 {
+                    (w.ships_down, w.shields_down) = ([false; SHIPS], [false; SHIELDS]);
+                }
+                for i in 0..w.balls.len() {
+                    let again = w.ejected(lost + 1);
+                    let b = &mut w.balls[i];
+                    let p = b.pos;
+                    assert!(p.x > 8.0 && p.x < 312.0 && p.y > 15.0, "frame {frame}: {p:?} {:?}", b.vel);
+                    if p.y > DRAIN_Y {
+                        lost += 1;
+                        *b = again;
+                        w.targets_down = [false; TARGETS];
+                    }
                 }
             }
-            if frame % 900 == 0 {
-                w.kickback = true;
-            }
-            for b in &mut w.balls {
-                if b.pos.x > LANE_X && b.pos.y > 560.0 && b.vel.len() < 20.0 {
-                    b.vel = vec2(0.0, -(600.0 + 250.0 * random()));
-                } else if b.vel.len() < 4.0 && b.held == 0 && random() < 0.02 {
-                    b.vel = vec2(random() * 200.0 - 100.0, -150.0);
-                }
-            }
-            w.frame(&mut events);
-            events.clear();
-            if frame % 1800 == 0 {
-                (w.ships_down, w.shields_down) = ([false; SHIPS], [false; SHIELDS]);
-            }
-            for i in 0..w.balls.len() {
-                let again = w.ejected(lost + 1);
-                let b = &mut w.balls[i];
-                let p = b.pos;
-                assert!(p.x > 8.0 && p.x < 312.0 && p.y > 15.0, "frame {frame}: {p:?} {:?}", b.vel);
-                if p.y > DRAIN_Y {
-                    lost += 1;
-                    *b = again;
-                    w.targets_down = [false; TARGETS];
-                }
-            }
-        }
-        assert!(lost > 100, "{id:?} {lost}");
+            assert!(lost > 100, "{id:?} {lost}");
         }
     }
 

@@ -4,7 +4,7 @@
 //! or hearing is put in [`Game::cues`].
 
 use crate::physics::{vec2, Event, Happened, Vec2, World, FPS};
-use crate::table::{Table, TableId, BRICKS, KEYS, STONES, BRICK_COLS, DRAIN_Y, HEIGHT, LANE_X, ROLLOVERS, SHIELDS, SHIPS, TARGETS};
+use crate::table::{Table, TableId, BRICKS, BRICK_COLS, DRAIN_Y, HEIGHT, KEYS, LANE_X, ROLLOVERS, SHIELDS, SHIPS, STONES, TARGETS};
 
 pub const BALLS: u32 = 3;
 pub const VIEW_H: f32 = 170.0;
@@ -1184,7 +1184,14 @@ mod tests {
 
     #[test]
     fn each_table_gives_its_upper_flippers_to_their_sides() {
-        for (id, left) in [(TableId::Neon, vec![false]), (TableId::Odyssey, vec![true]), (TableId::Arcade, vec![false, true]), (TableId::Club, vec![true]), (TableId::Legends, vec![false]), (TableId::Stage, vec![false, true])] {
+        for (id, left) in [
+            (TableId::Neon, vec![false]),
+            (TableId::Odyssey, vec![true]),
+            (TableId::Arcade, vec![false, true]),
+            (TableId::Club, vec![true]),
+            (TableId::Legends, vec![false]),
+            (TableId::Stage, vec![false, true]),
+        ] {
             let mut g = Game::on(id);
             g.frame(Controls { left: true, ..Default::default() });
             assert_eq!(g.world.flippers.iter().skip(2).map(|f| f.held).collect::<Vec<_>>(), left);

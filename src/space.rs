@@ -69,7 +69,9 @@ pub fn backdrop(table: &Table) -> Frame {
     let h = HEIGHT as i32;
     let mut b = Frame::new(W as i32, h);
     sw::gradient(&mut b, 0, 320, 0, h, &[0x02040c, 0x061226, 0x0a1c30, 0x120c22, 0x08040e]);
-    for (x, y, r, c, k) in [(60, 110, 90, TEAL, 0.14), (250, 250, 100, 0x8040c0, 0.16), (40, 340, 80, 0xff6030, 0.10), (200, 60, 70, 0x4060ff, 0.12), (150, 540, 110, TEAL, 0.07)] {
+    for (x, y, r, c, k) in
+        [(60, 110, 90, TEAL, 0.14), (250, 250, 100, 0x8040c0, 0.16), (40, 340, 80, 0xff6030, 0.10), (200, 60, 70, 0x4060ff, 0.12), (150, 540, 110, TEAL, 0.07)]
+    {
         b.glow(x, y, r, c, k);
     }
     sw::stars(&mut b, 220, 10, 280, 14, 560, 0.0);
@@ -352,7 +354,12 @@ pub fn warp(f: &mut Frame, left: u32, long: u32) {
         let long = 8.0 + 55.0 * (k * std::f32::consts::PI).sin();
         for s in 0..long as i32 {
             let d = from + s as f32;
-            f.light(MIDDLE as i32 + (a.cos() * d * 1.3) as i32, 90 + (a.sin() * d) as i32, if i % 4 == 0 { 0x80b0ff } else { 0xffffff }, k.min(0.8) * s as f32 / long);
+            f.light(
+                MIDDLE as i32 + (a.cos() * d * 1.3) as i32,
+                90 + (a.sin() * d) as i32,
+                if i % 4 == 0 { 0x80b0ff } else { 0xffffff },
+                k.min(0.8) * s as f32 / long,
+            );
         }
     }
 }

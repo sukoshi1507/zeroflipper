@@ -207,7 +207,12 @@ pub fn features(f: &mut Frame, g: &Game, cam: i32, dx: i32, t: f32) {
                     let a = angle * 0.12 + k + step as f32 * 0.045;
                     let (sin, cos) = a.sin_cos();
                     for d in (19..r.r as i32 - 2).step_by(2) {
-                        f.light(x + (cos * d as f32) as i32, y + (sin * d as f32) as i32, if ridden { GOLD } else { SMOKE }, width * (1.0 - step.abs() as f32 / 8.0));
+                        f.light(
+                            x + (cos * d as f32) as i32,
+                            y + (sin * d as f32) as i32,
+                            if ridden { GOLD } else { SMOKE },
+                            width * (1.0 - step.abs() as f32 / 8.0),
+                        );
                     }
                 }
             }

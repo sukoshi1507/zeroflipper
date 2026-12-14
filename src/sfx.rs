@@ -132,21 +132,36 @@ fn index(cue: Cue) -> usize {
 
 /// A struck string: the note, its octave and a little hammer.
 fn piano(note: i8) -> Sound {
-    Sound::new(0.5).sweep(0.0, 0.48, freq(note), freq(note), 0.36, Wave::Triangle).sweep(0.0, 0.3, freq(note + 12), freq(note + 12), 0.14, Wave::Sine).burst(0.0, 0.012, 0.3, 0.3)
+    Sound::new(0.5)
+        .sweep(0.0, 0.48, freq(note), freq(note), 0.36, Wave::Triangle)
+        .sweep(0.0, 0.3, freq(note + 12), freq(note + 12), 0.14, Wave::Sine)
+        .burst(0.0, 0.012, 0.3, 0.3)
 }
 
 /// A stone that rings like a bell.
 fn chime(note: i8) -> Sound {
-    Sound::new(0.75).sweep(0.0, 0.72, freq(note + 12), freq(note + 12), 0.3, Wave::Sine).sweep(0.0, 0.35, freq(note + 31), freq(note + 31), 0.12, Wave::Sine).sweep(0.0, 0.5, freq(note), freq(note), 0.14, Wave::Triangle)
+    Sound::new(0.75)
+        .sweep(0.0, 0.72, freq(note + 12), freq(note + 12), 0.3, Wave::Sine)
+        .sweep(0.0, 0.35, freq(note + 31), freq(note + 31), 0.12, Wave::Sine)
+        .sweep(0.0, 0.5, freq(note), freq(note), 0.14, Wave::Triangle)
 }
 
 fn all() -> Vec<Vec<i16>> {
     use Wave::{Sine, Square, Triangle};
     let bumper = |top: f32| Sound::new(0.14).sweep(0.0, 0.13, top, top / 4.0, 0.42, Square).burst(0.0, 0.03, 0.4, 0.1);
     let combo = |up: i8| Sound::new(0.3).run(0.0, 0.05, &[72 + up, 76 + up, 79 + up, 84 + up], 0.09, 0.25, Square);
-    let jackpot = Sound::new(1.0).run(0.0, 0.07, &[69, 73, 76, 81, 76, 81, 85, 88], 0.2, 0.3, Square).burst(0.0, 0.5, 0.25, 0.2).sweep(0.55, 0.45, freq(93), freq(93), 0.25, Triangle);
+    let jackpot = Sound::new(1.0).run(0.0, 0.07, &[69, 73, 76, 81, 76, 81, 85, 88], 0.2, 0.3, Square).burst(0.0, 0.5, 0.25, 0.2).sweep(
+        0.55,
+        0.45,
+        freq(93),
+        freq(93),
+        0.25,
+        Triangle,
+    );
     let siren = (0..4).fold(Sound::new(1.4), |s, i| s.sweep(i as f32 * 0.3, 0.3, 300.0, 1400.0, 0.3, Square));
-    let super_jackpot = (0..10).fold(Sound::new(1.0), |s, i| s.sweep(i as f32 * 0.075, 0.12, freq(76 + i as i8 * 2), freq(88 + i as i8 * 2), 0.28, Square)).burst(0.0, 0.9, 0.2, 0.5);
+    let super_jackpot = (0..10)
+        .fold(Sound::new(1.0), |s, i| s.sweep(i as f32 * 0.075, 0.12, freq(76 + i as i8 * 2), freq(88 + i as i8 * 2), 0.28, Square))
+        .burst(0.0, 0.9, 0.2, 0.5);
     [
         Sound::new(0.07).burst(0.0, 0.05, 0.5, 0.75).sweep(0.0, 0.06, 160.0, 70.0, 0.35, Sine),
         Sound::new(0.04).burst(0.0, 0.035, 0.22, 0.4).sweep(0.0, 0.03, 900.0, 500.0, 0.12, Triangle),
@@ -187,7 +202,14 @@ fn all() -> Vec<Vec<i16>> {
         // into the hyperspace
         Sound::new(0.8).sweep(0.0, 0.55, 60.0, 2200.0, 0.3, Square).burst(0.35, 0.4, 0.45, 0.8).sweep(0.5, 0.3, 1400.0, 220.0, 0.25, Sine),
         // an act begins: three calls of a horn
-        Sound::new(0.9).run(0.0, 0.13, &[62, 69, 74], 0.22, 0.3, Square).sweep(0.4, 0.45, freq(78), freq(78), 0.25, Square).sweep(0.4, 0.45, freq(69), freq(69), 0.2, Triangle),
+        Sound::new(0.9).run(0.0, 0.13, &[62, 69, 74], 0.22, 0.3, Square).sweep(0.4, 0.45, freq(78), freq(78), 0.25, Square).sweep(
+            0.4,
+            0.45,
+            freq(69),
+            freq(69),
+            0.2,
+            Triangle,
+        ),
         // a brick breaks
         Sound::new(0.1).burst(0.0, 0.05, 0.4, 0.2).sweep(0.0, 0.08, 620.0, 1240.0, 0.3, Square),
         // down one pipe and up the other
@@ -195,7 +217,14 @@ fn all() -> Vec<Vec<i16>> {
         // the slot rattles and pays
         Sound::new(0.95).run(0.0, 0.06, &[76, 79, 76, 79, 76, 79, 76, 79], 0.04, 0.2, Square).run(0.55, 0.08, &[84, 88, 91], 0.2, 0.3, Square),
         // the level is cleared
-        Sound::new(1.3).run(0.0, 0.1, &[60, 64, 67, 72, 76, 79, 84], 0.14, 0.28, Square).sweep(0.75, 0.5, freq(88), freq(88), 0.28, Square).sweep(0.75, 0.5, freq(72), freq(72), 0.25, Triangle),
+        Sound::new(1.3).run(0.0, 0.1, &[60, 64, 67, 72, 76, 79, 84], 0.14, 0.28, Square).sweep(0.75, 0.5, freq(88), freq(88), 0.28, Square).sweep(
+            0.75,
+            0.5,
+            freq(72),
+            freq(72),
+            0.25,
+            Triangle,
+        ),
         // the seven keys: the blues scale of C
         piano(60),
         piano(63),
@@ -209,7 +238,11 @@ fn all() -> Vec<Vec<i16>> {
         // the band joins in
         Sound::new(1.2).run(0.0, 0.09, &[48, 55, 60, 63, 67, 70, 74, 79], 0.5, 0.2, Triangle).burst(0.7, 0.45, 0.3, 0.1),
         // a hand on the record
-        Sound::new(0.45).sweep(0.0, 0.14, 180.0, 900.0, 0.3, Triangle).sweep(0.15, 0.12, 900.0, 150.0, 0.3, Triangle).sweep(0.28, 0.16, 150.0, 640.0, 0.28, Triangle).burst(0.0, 0.4, 0.2, 0.35),
+        Sound::new(0.45)
+            .sweep(0.0, 0.14, 180.0, 900.0, 0.3, Triangle)
+            .sweep(0.15, 0.12, 900.0, 150.0, 0.3, Triangle)
+            .sweep(0.28, 0.16, 150.0, 640.0, 0.28, Triangle)
+            .burst(0.0, 0.4, 0.2, 0.35),
         // five stones that ring
         chime(62),
         chime(65),
@@ -221,14 +254,35 @@ fn all() -> Vec<Vec<i16>> {
         // a blow
         Sound::new(0.4).sweep(0.0, 0.3, 420.0, 90.0, 0.34, Square).burst(0.0, 0.18, 0.45, 0.2),
         // victory, and gold pouring
-        Sound::new(1.5).run(0.0, 0.12, &[62, 66, 69, 74, 69, 74, 78, 81], 0.2, 0.28, Triangle).run(0.95, 0.045, &[86, 90, 93, 98, 93, 90, 98, 102, 98, 105], 0.06, 0.16, Sine),
+        Sound::new(1.5).run(0.0, 0.12, &[62, 66, 69, 74, 69, 74, 78, 81], 0.2, 0.28, Triangle).run(
+            0.95,
+            0.045,
+            &[86, 90, 93, 98, 93, 90, 98, 102, 98, 105],
+            0.06,
+            0.16,
+            Sine,
+        ),
         // fire
         Sound::new(0.95).burst(0.0, 0.9, 0.34, 0.12).burst(0.1, 0.6, 0.18, 0.5).sweep(0.0, 0.8, 120.0, 80.0, 0.14, Triangle),
         // drops falling in the well
         Sound::new(0.8).sweep(0.0, 0.07, 500.0, 1300.0, 0.3, Sine).sweep(0.18, 0.07, 620.0, 1700.0, 0.26, Sine).sweep(0.4, 0.09, 420.0, 1100.0, 0.2, Sine),
         // the two loudspeakers: a chord of a loud guitar on each
-        Sound::new(0.35).sweep(0.0, 0.33, freq(40), freq(40), 0.22, Square).sweep(0.0, 0.33, freq(47), freq(47), 0.16, Square).sweep(0.0, 0.33, freq(52), freq(52), 0.12, Square),
-        Sound::new(0.35).sweep(0.0, 0.33, freq(43), freq(43), 0.22, Square).sweep(0.0, 0.33, freq(50), freq(50), 0.16, Square).sweep(0.0, 0.33, freq(55), freq(55), 0.12, Square),
+        Sound::new(0.35).sweep(0.0, 0.33, freq(40), freq(40), 0.22, Square).sweep(0.0, 0.33, freq(47), freq(47), 0.16, Square).sweep(
+            0.0,
+            0.33,
+            freq(52),
+            freq(52),
+            0.12,
+            Square,
+        ),
+        Sound::new(0.35).sweep(0.0, 0.33, freq(43), freq(43), 0.22, Square).sweep(0.0, 0.33, freq(50), freq(50), 0.16, Square).sweep(
+            0.0,
+            0.33,
+            freq(55),
+            freq(55),
+            0.12,
+            Square,
+        ),
         // the thump: soft, it comes often
         Sound::new(0.18).sweep(0.0, 0.16, 95.0, 42.0, 0.22, Sine),
         // the spot: a flash of brass
@@ -250,13 +304,64 @@ pub fn pcm(cue: Cue) -> &'static [i16] {
 /// Every cue once, with a short silence between: to listen to them without playing.
 pub fn reel() -> Vec<i16> {
     let cues = [
-        Cue::Flipper, Cue::Knock, Cue::Bumper(0), Cue::Bumper(1), Cue::Bumper(2), Cue::Sling(0), Cue::Target, Cue::Lamp, Cue::Spin, Cue::Saucer,
-        Cue::Eject, Cue::Lock, Cue::Multiball, Cue::MultiballOver, Cue::Jackpot, Cue::SuperJackpot, Cue::Multiplier, Cue::SkillShot,
-        Cue::Combo(2), Cue::Combo(5), Cue::Kickback, Cue::Nudge, Cue::Warning, Cue::Tilt, Cue::Launch, Cue::Saved, Cue::Lost, Cue::Over,
-        Cue::Ship, Cue::Shield, Cue::Core, Cue::Jump, Cue::Act, Cue::Brick, Cue::Warp, Cue::Prize, Cue::Level,
-        Cue::Key(0), Cue::Key(2), Cue::Key(4), Cue::Key(6), Cue::Solo, Cue::Jam, Cue::Scratch,
-        Cue::Stone(0), Cue::Stone(2), Cue::Stone(4), Cue::Wake, Cue::Wound, Cue::Slain, Cue::Breath, Cue::Well,
-        Cue::Speaker(0), Cue::Speaker(1), Cue::Thump, Cue::Spot, Cue::Encore, Cue::Backstage,
+        Cue::Flipper,
+        Cue::Knock,
+        Cue::Bumper(0),
+        Cue::Bumper(1),
+        Cue::Bumper(2),
+        Cue::Sling(0),
+        Cue::Target,
+        Cue::Lamp,
+        Cue::Spin,
+        Cue::Saucer,
+        Cue::Eject,
+        Cue::Lock,
+        Cue::Multiball,
+        Cue::MultiballOver,
+        Cue::Jackpot,
+        Cue::SuperJackpot,
+        Cue::Multiplier,
+        Cue::SkillShot,
+        Cue::Combo(2),
+        Cue::Combo(5),
+        Cue::Kickback,
+        Cue::Nudge,
+        Cue::Warning,
+        Cue::Tilt,
+        Cue::Launch,
+        Cue::Saved,
+        Cue::Lost,
+        Cue::Over,
+        Cue::Ship,
+        Cue::Shield,
+        Cue::Core,
+        Cue::Jump,
+        Cue::Act,
+        Cue::Brick,
+        Cue::Warp,
+        Cue::Prize,
+        Cue::Level,
+        Cue::Key(0),
+        Cue::Key(2),
+        Cue::Key(4),
+        Cue::Key(6),
+        Cue::Solo,
+        Cue::Jam,
+        Cue::Scratch,
+        Cue::Stone(0),
+        Cue::Stone(2),
+        Cue::Stone(4),
+        Cue::Wake,
+        Cue::Wound,
+        Cue::Slain,
+        Cue::Breath,
+        Cue::Well,
+        Cue::Speaker(0),
+        Cue::Speaker(1),
+        Cue::Thump,
+        Cue::Spot,
+        Cue::Encore,
+        Cue::Backstage,
     ];
     cues.iter().flat_map(|&c| pcm(c).iter().copied().chain(std::iter::repeat_n(0, RATE as usize / 3))).collect()
 }

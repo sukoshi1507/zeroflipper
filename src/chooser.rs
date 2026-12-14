@@ -4,10 +4,10 @@
 
 use crate::arcade;
 use crate::club;
-use crate::legends;
-use crate::stage;
 use crate::gfx::{Font, Frame, H, W};
+use crate::legends;
 use crate::space;
+use crate::stage;
 use crate::synthwave::{self as sw, CYAN, MAGENTA, NIGHT, YELLOW};
 use crate::table::{TableId, TABLES};
 use crate::Lang;

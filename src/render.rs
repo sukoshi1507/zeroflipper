@@ -8,13 +8,13 @@
 
 use crate::arcade;
 use crate::club;
-use crate::legends;
-use crate::stage;
 use crate::game::{Cue, Game, Message, Prize, Signal, BALLS, LOCKS, MESSAGE_FRAMES, MULTI};
 use crate::gfx::{Font, Frame, H, W};
+use crate::legends;
 use crate::physics::{Vec2, FLIPPER_BASE_R, FLIPPER_TIP_R};
-use crate::synthwave::{self as sw, CYAN, MAGENTA, NIGHT, ORANGE, PINK, VIOLET, YELLOW};
 use crate::space;
+use crate::stage;
+use crate::synthwave::{self as sw, CYAN, MAGENTA, NIGHT, ORANGE, PINK, VIOLET, YELLOW};
 use crate::table::{Kind, Table, TableId, BUMPERS, HEIGHT, LANE_X, MIDDLE, OUTLANE_X, PLUNGER_Y, POSTS, ROLLOVERS, SAUCER, SPINNER_X, SPINNER_Y};
 use crate::tune;
 use crate::Lang;
@@ -358,7 +358,18 @@ impl Painter {
             TableId::Legends => (legends::backdrop(table), legends::front(table)),
             TableId::Stage => (stage::backdrop(table), stage::front(table)),
         };
-        Painter { table: table.id, back, front, small: None, bare: false, trails: [[(-99, -99); 9]; MULTI as usize], fx: Effects::default(), frames: 0, dice: 0x5eed, calm: false }
+        Painter {
+            table: table.id,
+            back,
+            front,
+            small: None,
+            bare: false,
+            trails: [[(-99, -99); 9]; MULTI as usize],
+            fx: Effects::default(),
+            frames: 0,
+            dice: 0x5eed,
+            calm: false,
+        }
     }
 
     /// The whole table at a quarter of its size, 80x150.
@@ -870,7 +881,10 @@ impl Painter {
             for i in 1..=7 {
                 let k = i as f32 / 7.0;
                 let jitter = if i < 7 { 14.0 } else { 0.0 };
-                let next = (a.0 + ((z.0 - a.0) as f32 * k + (self.random() - 0.5) * jitter) as i32, a.1 + ((z.1 - a.1) as f32 * k + (self.random() - 0.5) * jitter) as i32);
+                let next = (
+                    a.0 + ((z.0 - a.0) as f32 * k + (self.random() - 0.5) * jitter) as i32,
+                    a.1 + ((z.1 - a.1) as f32 * k + (self.random() - 0.5) * jitter) as i32,
+                );
                 sw::halo(f, (last.0 as f32, last.1 as f32), (next.0 as f32, next.1 as f32), 6.0, CYAN, 0.7 * (1.0 - b.age as f32 / 12.0));
                 f.line(last, next, 1, 0xffffff);
                 last = next;
@@ -1141,7 +1155,15 @@ impl Painter {
             }
         }
         if paused {
-            card(f, &[("PAUSE", Font::Big, 0xffffff), (lang.pick("P : reprendre   H : aide   Échap : titre", "P: resume   H: help   Esc: title"), Font::Tiny, CYAN)], 62, t);
+            card(
+                f,
+                &[
+                    ("PAUSE", Font::Big, 0xffffff),
+                    (lang.pick("P : reprendre   H : aide   Échap : titre", "P: resume   H: help   Esc: title"), Font::Tiny, CYAN),
+                ],
+                62,
+                t,
+            );
         } else if g.over && self.table == TableId::Odyssey {
             space::credits(f, g, lang, self.fx.ended);
         } else if g.over && self.table == TableId::Arcade {
@@ -1155,7 +1177,11 @@ impl Painter {
         } else if g.over {
             card(
                 f,
-                &[("GAME OVER", Font::Big, PINK), (&format!("{:08}", g.score), Font::Big, YELLOW), (lang.pick("Espace : rejouer   Échap : titre", "Space: again   Esc: title"), Font::Tiny, CYAN)],
+                &[
+                    ("GAME OVER", Font::Big, PINK),
+                    (&format!("{:08}", g.score), Font::Big, YELLOW),
+                    (lang.pick("Espace : rejouer   Échap : titre", "Space: again   Esc: title"), Font::Tiny, CYAN),
+                ],
                 50,
                 t,
             );
@@ -1187,7 +1213,15 @@ fn announce(f: &mut Frame, text: &str, colour: u32, letters: fn(i32, i32) -> u32
         }
     }
     let rush = ((1.0 - arrive).powi(2) * 340.0) as i32;
-    f.logo(text, 160 + rush, y, scale, colour, |row| letters((row + (t * 40.0) as i32).rem_euclid(tall), tall), |i| ((t * 9.0 + i as f32 * 0.7).sin() * 2.0) as i32);
+    f.logo(
+        text,
+        160 + rush,
+        y,
+        scale,
+        colour,
+        |row| letters((row + (t * 40.0) as i32).rem_euclid(tall), tall),
+        |i| ((t * 9.0 + i as f32 * 0.7).sin() * 2.0) as i32,
+    );
     if arrive >= 1.0 {
         sw::glint(f, 30 + ((t * 240.0) as i32).rem_euclid(260), y + 6, 1.0);
     }
@@ -1196,8 +1230,8 @@ fn announce(f: &mut Frame, text: &str, colour: u32, letters: fn(i32, i32) -> u32
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::table::Table;
     use crate::physics::vec2;
+    use crate::table::Table;
 
     fn signal(cue: Cue, points: u32) -> Signal {
         Signal { cue, at: vec2(102.0, 164.0), points }
@@ -1265,11 +1299,38 @@ mod tests {
     #[test]
     fn the_announcements_fit_the_screen() {
         for lang in [Lang::Fr, Lang::En, Lang::Ja, Lang::Zh] {
-            for m in [Message::Multiball, Message::Jackpot, Message::SuperJackpot, Message::SkillShot, Message::Tilt, Message::Act(2), Message::Act(3), Message::Finale, Message::Victory, Message::Level(99), Message::Jam, Message::Solo, Message::ToTheBar, Message::Wake, Message::Hoard, Message::Encore] {
+            for m in [
+                Message::Multiball,
+                Message::Jackpot,
+                Message::SuperJackpot,
+                Message::SkillShot,
+                Message::Tilt,
+                Message::Act(2),
+                Message::Act(3),
+                Message::Finale,
+                Message::Victory,
+                Message::Level(99),
+                Message::Jam,
+                Message::Solo,
+                Message::ToTheBar,
+                Message::Wake,
+                Message::Hoard,
+                Message::Encore,
+            ] {
                 let (text, _) = banner_of(m, lang).unwrap();
                 assert!(Font::Big.width(&text) * 2 <= 300, "{text}");
             }
-            for m in [Message::Lost(9_999_999), Message::Lock(2), Message::Warning, Message::CoreOpen, Message::Prize(Prize::Multiplier), Message::Prize(Prize::Kickback), Message::Scratch, Message::Wish, Message::Spotlight] {
+            for m in [
+                Message::Lost(9_999_999),
+                Message::Lock(2),
+                Message::Warning,
+                Message::CoreOpen,
+                Message::Prize(Prize::Multiplier),
+                Message::Prize(Prize::Kickback),
+                Message::Scratch,
+                Message::Wish,
+                Message::Spotlight,
+            ] {
                 assert!(Font::Small.width(&text_of(m, lang)) <= 270);
             }
         }

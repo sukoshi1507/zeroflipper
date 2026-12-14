@@ -218,7 +218,7 @@ pub fn geometry(path: &str) -> Option<(usize, usize, usize, usize)> {
     let file = std::fs::File::open(path).ok()?;
     let ask = |request: u32| {
         let mut info = [0u64; 32]; // larger than both structures, and aligned for them
-        // SAFETY: the driver writes at most the size of the structure it was asked for (160 and 80 bytes).
+                                   // SAFETY: the driver writes at most the size of the structure it was asked for (160 and 80 bytes).
         let ok = unsafe { libc::ioctl(file.as_raw_fd(), request as _, info.as_mut_ptr()) } == 0;
         ok.then(|| info.iter().flat_map(|v| v.to_ne_bytes()).collect::<Vec<u8>>())
     };

@@ -191,7 +191,13 @@ fn rune(f: &mut Frame, x: i32, y: i32, i: usize, colour: u32) {
 /// The dragon's head at (`x`, `y`), seen from in front.
 fn head(f: &mut Frame, x: i32, y: i32, awake: bool, struck: bool, t: f32) {
     let r = DRAGON_R as i32;
-    let skin = if struck { 0xffffff } else if awake { 0x389048 } else { 0x1c4030 };
+    let skin = if struck {
+        0xffffff
+    } else if awake {
+        0x389048
+    } else {
+        0x1c4030
+    };
     let beat = if awake { ((t * 5.0).sin() * 5.0) as i32 } else { 8 };
     for side in [-1, 1] {
         f.triangle([(x + side * 9, y - 2), (x + side * 36, y - 16 + beat), (x + side * 24, y + 7)], mix(skin, 0x000000, 0.45));

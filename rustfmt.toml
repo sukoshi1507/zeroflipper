@@ -1,0 +1,3 @@
+# the code is compact on purpose: long lines, short forms on one line
+max_width = 160
+use_small_heuristics = "Max"

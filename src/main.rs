@@ -34,15 +34,15 @@ mod tune;
 
 use audio::Mixer;
 use game::{Controls, Game, Signal};
-use gfx::{Frame, H, W};
 use gfx::Font;
-use jukebox::{Jukebox, FIRST_GENRE, GENRES, SYNTHWAVE};
-use table::{TableId, TABLES};
+use gfx::{Frame, H, W};
 use imu::{Listening, Sense, Sensor};
 use input::{Action, Keys, LEFT, NUDGE, PLUNGER, RIGHT};
+use jukebox::{Jukebox, FIRST_GENRE, GENRES, SYNTHWAVE};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use table::{TableId, TABLES};
 use zerostack_cardputer3d::synth::RATE;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,7 +174,26 @@ impl App {
         let calm = read(".config/zeroflipper/flashes").is_some_and(|s| s.trim() == "off");
         let genres = TABLES.map(|t| read(&genre_file(t)).and_then(|s| s.trim().parse().ok()).filter(|g| *g < GENRES).unwrap_or(FIRST_GENRE[t.index()]));
         let sense = read(".config/zeroflipper/imu").map_or_else(Sense::default, |s| Sense::from_code(s.trim()));
-        App { sensor: None, sense, knocked: false, table, choosing: false, genres, fresh: false, toast: None, lang, game: None, helping: false, paused: false, sound, calm, quit: false, highs, title_since: now, home }
+        App {
+            sensor: None,
+            sense,
+            knocked: false,
+            table,
+            choosing: false,
+            genres,
+            fresh: false,
+            toast: None,
+            lang,
+            game: None,
+            helping: false,
+            paused: false,
+            sound,
+            calm,
+            quit: false,
+            highs,
+            title_since: now,
+            home,
+        }
     }
 
     fn keep(&self, path: &str, text: &str) {
@@ -307,7 +326,13 @@ impl App {
         }
         let Some(g) = self.game.as_mut() else { return };
         let was_over = g.over;
-        g.frame(Controls { left: keys.down(&LEFT), right: keys.down(&RIGHT), plunger: keys.down(&PLUNGER), plunger_pressed: keys.pressed(&PLUNGER), nudge: keys.pressed(&NUDGE) || std::mem::take(&mut self.knocked) });
+        g.frame(Controls {
+            left: keys.down(&LEFT),
+            right: keys.down(&RIGHT),
+            plunger: keys.down(&PLUNGER),
+            plunger_pressed: keys.pressed(&PLUNGER),
+            nudge: keys.pressed(&NUDGE) || std::mem::take(&mut self.knocked),
+        });
         signals.append(&mut g.cues);
         keys.seen();
         if g.over && !was_over {
@@ -394,7 +419,8 @@ fn png(frame: &Frame, path: &Path) -> Result<(), String> {
 
 /// A simple player for the captures: it launches, and flips when a ball comes down on a flipper.
 fn autopilot(g: &Game, n: u32) -> Controls {
-    let coming = |x0: f32, x1: f32, y0: f32, y1: f32| g.world.balls.iter().any(|b| b.vel.y > 0.0 && b.pos.x > x0 && b.pos.x < x1 && b.pos.y > y0 && b.pos.y < y1);
+    let coming =
+        |x0: f32, x1: f32, y0: f32, y1: f32| g.world.balls.iter().any(|b| b.vel.y > 0.0 && b.pos.x > x0 && b.pos.x < x1 && b.pos.y > y0 && b.pos.y < y1);
     let upper = |side: f32| g.world.flippers.iter().skip(2).any(|f| f.side == side);
     Controls {
         left: coming(90.0, table::MIDDLE + 4.0, 522.0, 575.0) || upper(1.0) && coming(12.0, 54.0, 282.0, 322.0),
@@ -773,7 +799,14 @@ fn run(lang: Lang, stats: bool) {
         }
         if let Some(bpm) = jukebox.poll() {
             if !app.on_title() {
-                app.tell(format!("{} : {}, {bpm} BPM", app.lang.pick("NOUVEAU MORCEAU", "NEW PIECE"), jukebox::genre_name(app.current(), app.genre()).to_uppercase()), now);
+                app.tell(
+                    format!(
+                        "{} : {}, {bpm} BPM",
+                        app.lang.pick("NOUVEAU MORCEAU", "NEW PIECE"),
+                        jukebox::genre_name(app.current(), app.genre()).to_uppercase()
+                    ),
+                    now,
+                );
             }
         }
         // the effects are mixed into the tune

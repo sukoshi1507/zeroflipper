@@ -531,44 +531,44 @@ impl Table {
 }
 
 fn shared() -> Vec<Segment> {
-        let mut s = Vec::new();
-        let mut add = |a: (f32, f32), b: (f32, f32), kind| s.push(Segment { a, b, kind });
-        // the arch over the whole width, lane included
-        const STEPS: usize = 40;
-        let arch = |i: usize| {
-            let angle = std::f32::consts::PI * (1.0 - i as f32 / STEPS as f32);
-            (160.0 + 152.0 * angle.cos(), 156.0 - 140.0 * angle.sin())
-        };
-        for i in 0..STEPS {
-            add(arch(i), arch(i + 1), Kind::Wall);
-        }
-        add((8.0, 156.0), (8.0, DRAIN_Y + 20.0), Kind::Wall);
-        add((312.0, 156.0), (312.0, DRAIN_Y + 20.0), Kind::Wall);
-        add((LANE_X, 165.0), (LANE_X, DRAIN_Y + 20.0), Kind::Wall);
-        add((LANE_X, PLUNGER_Y), (312.0, PLUNGER_Y), Kind::Wall);
-        add((LANE_X, 165.0), (312.0, 147.0), Kind::Gate);
-        // the walls between the Z E R O lanes
-        // the inner ones reach higher, to stop a ball running round the arch and drop it into a lane
-        for (x, top) in [(83.0, 62.0), (117.0, 46.0), (151.0, 42.0), (185.0, 46.0), (219.0, 62.0)] {
-            add((x, top), (x, 112.0), Kind::Wall);
-        }
-        // a tooth under the arch does the same to a ball that hugs it
-        add((100.0, 27.4), (105.0, 38.4), Kind::Wall);
-        // two banks of three drop targets
-        for i in 0..3 {
-            let y = 330.0 + i as f32 * 22.0;
-            add((15.0, y), (15.0, y + 17.0), Kind::Target(i));
-            add((LANE_X - 7.0, y), (LANE_X - 7.0, y + 17.0), Kind::Target(3 + i));
-        }
-        // inlane guides down to the flippers, then the slingshots, mirrored
-        for (side, m) in [false, true].into_iter().enumerate() {
-            let p = |x: f32, y: f32| (if m { mirrored(x) } else { x }, y);
-            add(p(30.0, 468.0), p(30.0, 512.0), Kind::Wall);
-            // it ends level with the top of the flipper pivot, so that the ball does not stop against a bump
-            add(p(30.0, 512.0), p(96.0, 544.0), Kind::Wall);
-            add(p(56.0, 450.0), p(56.0, 500.0), Kind::Wall);
-            add(p(56.0, 500.0), p(82.0, 514.0), Kind::Wall);
-            add(p(56.0, 450.0), p(82.0, 514.0), Kind::Sling(side));
-        }
+    let mut s = Vec::new();
+    let mut add = |a: (f32, f32), b: (f32, f32), kind| s.push(Segment { a, b, kind });
+    // the arch over the whole width, lane included
+    const STEPS: usize = 40;
+    let arch = |i: usize| {
+        let angle = std::f32::consts::PI * (1.0 - i as f32 / STEPS as f32);
+        (160.0 + 152.0 * angle.cos(), 156.0 - 140.0 * angle.sin())
+    };
+    for i in 0..STEPS {
+        add(arch(i), arch(i + 1), Kind::Wall);
+    }
+    add((8.0, 156.0), (8.0, DRAIN_Y + 20.0), Kind::Wall);
+    add((312.0, 156.0), (312.0, DRAIN_Y + 20.0), Kind::Wall);
+    add((LANE_X, 165.0), (LANE_X, DRAIN_Y + 20.0), Kind::Wall);
+    add((LANE_X, PLUNGER_Y), (312.0, PLUNGER_Y), Kind::Wall);
+    add((LANE_X, 165.0), (312.0, 147.0), Kind::Gate);
+    // the walls between the Z E R O lanes
+    // the inner ones reach higher, to stop a ball running round the arch and drop it into a lane
+    for (x, top) in [(83.0, 62.0), (117.0, 46.0), (151.0, 42.0), (185.0, 46.0), (219.0, 62.0)] {
+        add((x, top), (x, 112.0), Kind::Wall);
+    }
+    // a tooth under the arch does the same to a ball that hugs it
+    add((100.0, 27.4), (105.0, 38.4), Kind::Wall);
+    // two banks of three drop targets
+    for i in 0..3 {
+        let y = 330.0 + i as f32 * 22.0;
+        add((15.0, y), (15.0, y + 17.0), Kind::Target(i));
+        add((LANE_X - 7.0, y), (LANE_X - 7.0, y + 17.0), Kind::Target(3 + i));
+    }
+    // inlane guides down to the flippers, then the slingshots, mirrored
+    for (side, m) in [false, true].into_iter().enumerate() {
+        let p = |x: f32, y: f32| (if m { mirrored(x) } else { x }, y);
+        add(p(30.0, 468.0), p(30.0, 512.0), Kind::Wall);
+        // it ends level with the top of the flipper pivot, so that the ball does not stop against a bump
+        add(p(30.0, 512.0), p(96.0, 544.0), Kind::Wall);
+        add(p(56.0, 450.0), p(56.0, 500.0), Kind::Wall);
+        add(p(56.0, 500.0), p(82.0, 514.0), Kind::Wall);
+        add(p(56.0, 450.0), p(82.0, 514.0), Kind::Sling(side));
+    }
     s
 }

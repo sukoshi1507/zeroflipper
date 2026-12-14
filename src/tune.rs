@@ -16,8 +16,16 @@ const R: u8 = 0;
 const H: u8 = 1;
 
 /// The chords, one a bar: root (bass) and the three notes of the arpeggio. Am F C G | Am F Dm E
-const CHORDS: [(u8, [u8; 3]); 8] =
-    [(45, [69, 72, 76]), (41, [65, 69, 72]), (48, [67, 72, 76]), (43, [67, 71, 74]), (45, [69, 72, 76]), (41, [65, 69, 72]), (50, [65, 69, 74]), (40, [64, 68, 71])];
+const CHORDS: [(u8, [u8; 3]); 8] = [
+    (45, [69, 72, 76]),
+    (41, [65, 69, 72]),
+    (48, [67, 72, 76]),
+    (43, [67, 71, 74]),
+    (45, [69, 72, 76]),
+    (41, [65, 69, 72]),
+    (50, [65, 69, 74]),
+    (40, [64, 68, 71]),
+];
 
 /// Eight bars of eighth notes.
 const LEAD: [u8; 64] = [
@@ -90,8 +98,16 @@ pub fn pcm() -> &'static [i16] {
 /// "Opening Night", the theme of Zero Odyssey: eight bars of a march in D minor, horns over timpani and snare.
 const MARCH_STEP: usize = 3150;
 pub const MARCH_BPM: u16 = 105;
-const MARCH_CHORDS: [(u8, [u8; 3]); 8] =
-    [(38, [62, 65, 69]), (34, [62, 65, 70]), (41, [65, 69, 72]), (36, [64, 67, 72]), (38, [62, 65, 69]), (43, [62, 67, 70]), (34, [62, 65, 70]), (45, [64, 69, 73])];
+const MARCH_CHORDS: [(u8, [u8; 3]); 8] = [
+    (38, [62, 65, 69]),
+    (34, [62, 65, 70]),
+    (41, [65, 69, 72]),
+    (36, [64, 67, 72]),
+    (38, [62, 65, 69]),
+    (43, [62, 67, 70]),
+    (34, [62, 65, 70]),
+    (45, [64, 69, 73]),
+];
 /// Eighth notes.
 const HORNS: [u8; 64] = [
     74, H, H, 72, 74, H, 77, H, 82, H, H, H, 81, 79, 77, H, //
