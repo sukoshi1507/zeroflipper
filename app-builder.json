@@ -1,7 +1,7 @@
 {
   "app_name": "ZeroFlipper",
   "package_name": "zeroflipper",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "A neon synthwave pinball for the CardputerZero",
   "store": {
     "summary": "A pinball with six tables, from synthwave to a rock concert",

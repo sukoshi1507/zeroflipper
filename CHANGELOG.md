@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.1 (2026-12-15)
+
+- Changing the style of music (G) lets the old piece play until the new one is ready, instead of falling back to the
+  tune of the table. Quick presses no longer have every piece composed.
+- A fault in the music engine no longer closes the game; a sound player that fails is started again.
+- A power cut while saving can no longer lose a best score.
+- The table shake no longer leaves a stale column at the edge of the screen; the sparks of a brick take its colour.
+- Less memory: the tunes of the tables are kept once.
+- The command line refuses unknown options and missing values (`--help` lists them).
+
 ## 0.10.0 (2026-12-05)
 
 - A sixth table, **Zero Stage**, a concert: two loudspeakers that thump on the beat and throw a near ball off, a follow

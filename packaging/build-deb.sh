@@ -21,7 +21,7 @@ NAME=ZeroFlipper_${VERSION}_${REVISION}_arm64
 STAGE="$ROOT/dist/deb/$NAME"
 OUT="$ROOT/dist/$NAME.deb"
 
-(cd "$ROOT" && "$CARGO" build --release --target aarch64-unknown-linux-gnu)
+(cd "$ROOT" && "$CARGO" build --release --locked --target aarch64-unknown-linux-gnu)
 BIN="$ROOT/target/aarch64-unknown-linux-gnu/release/$APP"
 [ -x "$BIN" ] || { echo "missing $BIN" >&2; exit 1; }
 

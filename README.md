@@ -116,14 +116,16 @@ the games already play techno) while the multiball lasts. The network and what i
 | `src/space.rs`, `src/arcade.rs`, `src/club.rs`, `src/legends.rs`, `src/stage.rs`, `src/chooser.rs` | the pictures of Zero Odyssey, Arcade, Club, Legends and Stage; the choice of the table |
 | `src/tune.rs`, `src/jukebox.rs` | the own tune; the pieces composed by the engine |
 | `src/sfx.rs`, `src/audio.rs` | effects, the mixer that plays music and effects |
+| `src/table_paint.rs` | what every table paints the same way |
 | `src/main.rs` | the loop |
+| `src/cli.rs`, `src/capture.rs`, `src/bench.rs` | the command line, screenshots and sound files, measurements |
 
 ## Build and try
 
     mise x rust@stable -- cargo test --release
     mise x rust@stable -- packaging/build-deb.sh     # dist/ZeroFlipper_<version>_rev1_arm64.deb
 
-On the device: `sudo apt install ./ZeroFlipper_0.10.0_rev1_arm64.deb`. To see what a picture costs there, run
+On the device: `sudo apt install ./ZeroFlipper_0.10.1_rev1_arm64.deb`. To see what a picture costs there, run
 `/usr/bin/zeroflipper --stats` from a shell (with the launcher stopped or not drawing).
 
 Without a device:
@@ -134,6 +136,9 @@ Without a device:
     target/release/zeroflipper --imu-log 20          # on the device: readings of the accelerometer, knocks marked
     target/release/zeroflipper --music-wav piece.wav --genre 9 --seed 3
     target/release/zeroflipper --bench
+    target/release/zeroflipper --help
+
+`tools/make_icon.py` renders the icons from `assets/logo/zeroflipper.svg` (it needs `rsvg-convert`).
 
 ## On Gh0st OS and stock firmware
 
@@ -145,7 +150,7 @@ minutes the title freezes and a waiting ball pauses the game. Files written: `~/
 
 ## Not there yet
 
-Japanese and Chinese, ramps, missions, a second table.
+Ramps and missions.
 
 ## Licence
 

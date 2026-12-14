@@ -52,12 +52,16 @@ by the name of the demo genre it borrows from: it speaks of the game). One Cargo
 - Zero Stage (0.10.0): `Table::gig`. Measured per ball: speakers 5.5, spot 4.2, dressing room 0.5, encore 0.27; no
   resting place. With the spinner giving 4 hype the encore came too often; it gives 2. All the planned tables are done.
 - Languages (0.10.0): code carries French and English (`Lang::pick`); Japanese and Chinese are looked up from the
-  English in i18n.rs (a test reads the sources: add the source file to `SOURCES` when a new one has texts, and write
-  texts as two literals). cjk.rs draws them from the system's Noto Sans CJK (family convention), never required. The
+  English in i18n.rs (a test reads every file of src/ and refuses a `pick` that is not two
+  literals). cjk.rs draws them from the system's Noto Sans CJK (family convention), never required. The
   translations are Claude's; the owner reported on 2026-12-05 that their proofreading is OK. 0.10.0 is considered
   final for the time being. Letter widths differ: use `Font::width`/`advance`.
 - A flipper obeys the key of the side it hangs on (its `side`); `Table::funnels` lists the areas of the upper ones.
 - Measured by random play on Odyssey, per ball: ships 2.6, shields 2.9, jumps 1.2, dock 0.8, core 1.0, acts 0.54;
   17% of games reach a finale; no resting place. The beam must stay on its side of the lane wall.
 - 0.10.0 released on 2026-12-05 (it carries 0.6.0 to 0.9.0, never released on their own).
-- Not done: M5 Store (share code ZFLP unchecked, it asks for a video).
+- Since 0.10.1: a table's pictures and colours are one `Dress` in render.rs and its hole one `SaucerRule` in table.rs;
+  shared painting is in table_paint.rs. CI runs fmt, clippy (`-D warnings`), tests and the arm64 build.
+- To check a change of the drawing: `--png` of every scene before and after, the pictures are deterministic.
+- M5 Store: 0.10.0 is listed (CardputerZero/packages#1399); an update is `~/AppBuilder/czdev publish --deb` from the
+  root, with the `GIT_CONFIG_*` HTTPS rewrite (see ../zerotag/CLAUDE.md), and merges by itself.
