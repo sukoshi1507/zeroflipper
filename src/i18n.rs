@@ -133,6 +133,7 @@ pub const TEXTS: &[(&str, &str, &str)] = &[
     ("LIGHT", "敏感", "灵敏"),
     ("OFF", "オフ", "关闭"),
     ("REAL KNOCKS", "本体を叩く", "敲击机身"),
+    ("NO SOUND PLAYER", "オーディオ再生ソフトがありません", "找不到音频播放器"),
     ("NEW PIECE", "新しい曲", "新曲目"),
 ];
 

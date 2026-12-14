@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 //! ZeroFlipper: a demoscene pinball for the M5Stack CardputerZero, drawn straight to the framebuffer.
 //!
-//!   zeroflipper [--stats] [--lang fr|en]
-//!   zeroflipper --png OUT.png [--scene title|play|hit|lock|multiball|jackpot|kickback|orbit|tilt|pause|over] [--after FRAMES] [--at SECONDS] [--lang fr|en]
-//!   zeroflipper --demo-wav OUT.wav | --sfx-wav OUT.wav | --music-wav OUT.wav [--genre 1..16] [--seed N] | --imu-log SECONDS | --bench
+//!   zeroflipper [--stats] [--lang fr|en|ja|zh]
+//!   zeroflipper --help     for the screenshots, sound files and measurements it makes without playing
 //!
-//! The loop plays 60 frames a second, each of four physics steps. `--png` plays by itself for the given time and saves
-//! the picture (no screen, no keyboard). `--stats` prints, every five seconds, the time a frame costs.
+//! The loop plays 60 frames a second, each of four physics steps. `--stats` prints, every five seconds, the time a frame
+//! costs.
 
 mod arcade;
 mod audio;
+mod bench;
+mod capture;
+mod cli;
 mod chooser;
 mod cjk;
 mod club;
@@ -32,14 +34,14 @@ mod table;
 mod title;
 mod tune;
 
-use audio::Mixer;
+use cli::Mode;
 use game::{Controls, Game, Signal};
 use gfx::Font;
 use gfx::{Frame, H, W};
 use imu::{Listening, Sense, Sensor};
 use input::{Action, Keys, LEFT, NUDGE, PLUNGER, RIGHT};
-use jukebox::{Jukebox, FIRST_GENRE, GENRES, SYNTHWAVE};
-use std::io::Write;
+use jukebox::{Jukebox, FIRST_GENRE, GENRES};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use table::{TableId, TABLES};
@@ -199,7 +201,7 @@ impl App {
     fn keep(&self, path: &str, text: &str) {
         let Some(home) = &self.home else { return };
         let path = home.join(path);
-        let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, text));
+        let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| replace(&path, text));
         if let Err(e) = written {
             eprintln!("zeroflipper: {}: {e}", path.display());
         }
@@ -370,6 +372,17 @@ impl App {
     }
 }
 
+/// Writes `text` beside the file and puts it in its place in one move: after a crash or a power cut the file is the old
+/// one or the new one, never a half.
+fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut beside = path.as_os_str().to_owned();
+    beside.push(".tmp");
+    let mut file = std::fs::File::create(&beside)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    std::fs::rename(&beside, path)
+}
+
 fn score_file(table: TableId) -> String {
     match table {
         TableId::Neon => ".local/share/zeroflipper/highscore".to_owned(),
@@ -384,343 +397,41 @@ fn genre_file(table: TableId) -> String {
     }
 }
 
-fn arg_value(args: &[String], name: &str) -> Option<String> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
-}
-
 fn fail(msg: &str) -> ! {
     eprintln!("zeroflipper: {msg}");
     std::process::exit(1)
 }
 
-fn wav(pcm: &[i16]) -> Vec<u8> {
-    let data = pcm.len() as u32 * 2;
-    let mut out = Vec::with_capacity(44 + data as usize);
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + data).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    for v in [16u32, 0x0001_0001, RATE, RATE * 2, 0x0010_0002] {
-        out.extend_from_slice(&v.to_le_bytes());
-    }
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data.to_le_bytes());
-    out.extend(pcm.iter().flat_map(|s| s.to_le_bytes()));
-    out
-}
-
-fn png(frame: &Frame, path: &Path) -> Result<(), String> {
-    let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
-    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), W as u32, H as u32);
-    encoder.set_color(png::ColorType::Rgb);
-    encoder.set_depth(png::BitDepth::Eight);
-    let data: Vec<u8> = frame.pixels().iter().flat_map(|&v| gfx::unpack(v).to_be_bytes()[1..].to_vec()).collect();
-    encoder.write_header().and_then(|mut w| w.write_image_data(&data)).map_err(|e| e.to_string())
-}
-
-/// A simple player for the captures: it launches, and flips when a ball comes down on a flipper.
-fn autopilot(g: &Game, n: u32) -> Controls {
-    let coming =
-        |x0: f32, x1: f32, y0: f32, y1: f32| g.world.balls.iter().any(|b| b.vel.y > 0.0 && b.pos.x > x0 && b.pos.x < x1 && b.pos.y > y0 && b.pos.y < y1);
-    let upper = |side: f32| g.world.flippers.iter().skip(2).any(|f| f.side == side);
-    Controls {
-        left: coming(90.0, table::MIDDLE + 4.0, 522.0, 575.0) || upper(1.0) && coming(12.0, 54.0, 282.0, 322.0),
-        right: coming(table::MIDDLE - 4.0, 212.0, 522.0, 575.0) || upper(-1.0) && coming(248.0, 290.0, 282.0, 322.0),
-        plunger: g.ready() && n % 90 < 50,
-        plunger_pressed: g.ready() && n.is_multiple_of(90),
-        nudge: false,
-    }
-}
-
-/// One frame of the automatic player, with its effects.
-fn watch(g: &mut Game, painter: &mut render::Painter, n: u32) -> Vec<game::Cue> {
-    g.frame(autopilot(g, n));
-    let signals = std::mem::take(&mut g.cues);
-    signals.iter().for_each(|s| painter.react(s, g));
-    signals.iter().map(|s| s.cue).collect()
-}
-
-fn capture(args: &[String], out: &str, lang: Lang) {
-    let now = Instant::now();
-    let mut app = App::new(None, lang, now);
-    let mut frame = Frame::new(W as i32, H as i32);
-    let seconds: f32 = arg_value(args, "--at").and_then(|s| s.parse().ok()).unwrap_or(3.0);
-    let scene = arg_value(args, "--scene").unwrap_or_else(|| "title".into());
-    app.table = TableId::from_code(&arg_value(args, "--table").unwrap_or_default());
-    if scene == "title" {
-        title::render(&mut frame, seconds, app.lang, 123_450, args.iter().any(|a| a == "--sensor"));
-    } else if scene == "choose" {
-        let mut painter = render::Painter::new(&table::Table::of(app.table));
-        let music = jukebox::genre_name(app.table, FIRST_GENRE[app.table.index()]);
-        chooser::render(&mut frame, seconds, app.lang, app.table, painter.miniature(), 123_450, music);
-    } else {
-        let mut g = Game::on(app.table);
-        let mut painter = render::Painter::new(&g.world.table);
-        let end = (seconds * physics::FPS as f32) as u32;
-        let delay: u32 = arg_value(args, "--after").and_then(|s| s.parse().ok()).unwrap_or(6);
-        // the automatic player until `--at`; then, for the scenes of one event, a ball is sent at what makes it, and
-        // the picture is taken `--after` frames later (`hit`: after the next bumper)
-        for n in 0..end {
-            watch(&mut g, &mut painter, n);
-            painter.draw(&mut frame, &g, app.lang, 123_450, false);
-        }
-        let aim = |g: &mut Game, x: f32, y: f32, vx: f32, vy: f32| {
-            g.world.balls = vec![physics::Ball::new(physics::vec2(x, y), physics::vec2(vx, vy))];
-            g.camera.y = (y - 85.0).clamp(0.0, game::Camera::MAX);
-        };
-        match scene.as_str() {
-            "lock" => aim(&mut g, table::SAUCER.x, table::SAUCER.y - 11.0, 0.0, 90.0),
-            "jackpot" => {
-                g.world.targets_down = [false, true, true, true, true, true];
-                aim(&mut g, 30.0, 338.0, -300.0, 0.0);
-            }
-            "kickback" => aim(&mut g, table::OUTLANE_X, 540.0, 0.0, 150.0),
-            "orbit" => aim(&mut g, 24.0, 345.0, 0.0, -420.0),
-            "multiball" => g.start_multiball(),
-            "ship" => {
-                let ((x, y), _) = table::ship(1, g.world.secs);
-                aim(&mut g, x, y + 20.0, 0.0, -420.0);
-            }
-            "shield" => {
-                g.film.act = 3;
-                g.world.ships_down = [true; 3];
-                aim(&mut g, 151.0, 244.0, 0.0, -500.0);
-            }
-            "jump" => aim(&mut g, 278.0, 330.0, 0.0, -380.0),
-            "brick" => aim(&mut g, 120.0, 232.0, 0.0, -430.0),
-            "warp" => aim(&mut g, 62.0, 372.0, 0.0, -330.0),
-            "slot" => aim(&mut g, table::MIDDLE, 274.0, 0.0, 120.0),
-            "level" => {
-                g.world.bricks = [0; table::BRICKS];
-                g.world.bricks[17] = 1;
-                let (x, y) = table::brick(17);
-                aim(&mut g, x + 9.0, y + 24.0, 0.0, -430.0);
-            }
-            "record" => aim(&mut g, 120.0, 200.0, 20.0, 40.0),
-            "bar" => {
-                let s = g.world.table.saucer;
-                aim(&mut g, s.x, s.y - 11.0, 0.0, 90.0);
-            }
-            "jam" => {
-                g.keys_lit = [true; table::KEYS];
-                let s = g.world.table.saucer;
-                aim(&mut g, s.x, s.y - 11.0, 0.0, 90.0);
-            }
-            "stone" => aim(&mut g, table::MIDDLE, 300.0, 0.0, -260.0),
-            "wake" => {
-                g.stones_lit = [true; game::STONES_ALL];
-                g.stones_lit[2] = false;
-                aim(&mut g, table::MIDDLE, 300.0, 0.0, -260.0);
-            }
-            "dragon" => {
-                g.world.awake = Some(0.0);
-                aim(&mut g, table::MIDDLE, 178.0, 0.0, 220.0);
-            }
-            "fire" => {
-                g.world.awake = Some(2.45);
-                aim(&mut g, 66.0, 232.0, 0.0, -40.0);
-            }
-            "slain" => {
-                g.world.awake = Some(0.0);
-                g.wounds = 2;
-                aim(&mut g, table::MIDDLE, 178.0, 0.0, 220.0);
-            }
-            "speaker" => aim(&mut g, 96.0, 284.0, 0.0, -300.0),
-            "spot" => {
-                let (x, y) = table::spot(0.5);
-                aim(&mut g, x, y + 28.0, 0.0, -220.0);
-            }
-            "encore" => {
-                g.hype = game::HYPE_FULL - 2;
-                aim(&mut g, 96.0, 284.0, 0.0, -300.0);
-            }
-            "act" => {
-                g.world.ships_down = [true, false, true];
-                let ((x, y), _) = table::ship(1, g.world.secs);
-                aim(&mut g, x, y + 20.0, 0.0, -420.0);
-            }
-            "finale" => {
-                g.film.act = 3;
-                g.world.shields_down = [true; 3];
-                aim(&mut g, 151.0, 240.0, 0.0, -500.0);
-            }
-            "tilt" => {
-                aim(&mut g, 150.0, 300.0, 0.0, 0.0);
-                for _ in 0..3 {
-                    g.frame(game::Controls { nudge: true, ..Default::default() });
-                }
-            }
-            _ => {}
-        }
-        if scene == "multiball" || scene == "tilt" {
-            let signals = std::mem::take(&mut g.cues);
-            signals.iter().for_each(|s| painter.react(s, &g));
-        }
-        let mut since = None;
-        let mut n = end;
-        while !["play", "pause", "over"].contains(&scene.as_str()) && since.unwrap_or(0) < delay && n < end + 7200 {
-            let cues = watch(&mut g, &mut painter, n);
-            painter.draw(&mut frame, &g, app.lang, 123_450, false);
-            let wanted = match scene.as_str() {
-                "hit" => cues.iter().any(|c| matches!(c, game::Cue::Bumper(_))),
-                "lock" => cues.contains(&game::Cue::Saucer),
-                "jackpot" => cues.contains(&game::Cue::Jackpot),
-                "kickback" => cues.contains(&game::Cue::Kickback),
-                "ship" => cues.contains(&game::Cue::Ship),
-                "shield" => cues.contains(&game::Cue::Shield),
-                "jump" => cues.contains(&game::Cue::Jump),
-                "act" => cues.contains(&game::Cue::Act),
-                "speaker" => cues.contains(&game::Cue::Speaker(0)),
-                "spot" => cues.contains(&game::Cue::Spot),
-                "encore" => cues.contains(&game::Cue::Encore),
-                "stone" => cues.contains(&game::Cue::Stone(2)),
-                "wake" => cues.contains(&game::Cue::Wake),
-                "dragon" => cues.contains(&game::Cue::Wound),
-                "fire" => cues.contains(&game::Cue::Breath),
-                "slain" => cues.contains(&game::Cue::Slain),
-                "bar" => cues.contains(&game::Cue::Scratch),
-                "jam" => cues.contains(&game::Cue::Jam),
-                "brick" => cues.contains(&game::Cue::Brick),
-                "warp" => cues.contains(&game::Cue::Warp),
-                "slot" => cues.contains(&game::Cue::Prize),
-                "level" => cues.contains(&game::Cue::Level),
-                "finale" => cues.contains(&game::Cue::Multiball),
-                _ => true,
-            };
-            since = since.map(|k: u32| k + 1).or(wanted.then_some(0));
-            n += 1;
-        }
-        g.over |= scene == "over";
-        app.paused = scene == "pause";
-        if scene == "over" {
-            for _ in 0..delay {
-                g.frames += 1;
-                painter.draw(&mut frame, &g, app.lang, 123_450, false);
-            }
-        }
-        painter.draw(&mut frame, &g, app.lang, 123_450, app.paused);
-    }
-    png(&frame, Path::new(out)).unwrap_or_else(|e| fail(&e));
-}
-
-/// What the parts cost on this machine.
-fn bench() {
-    let at = Instant::now();
-    sfx::pcm(game::Cue::Flipper);
-    println!("effects in {:?}", at.elapsed());
-    let at = Instant::now();
-    let samples = tune::pcm().len();
-    println!("tune: {samples} samples in {:?}", at.elapsed());
-    let at = Instant::now();
-    let (piece, bpm) = jukebox::compose(SYNTHWAVE, 1);
-    println!("a piece of the engine ({bpm} bpm, {:.0} s) composed and played in {:?}", piece.len() as f32 / RATE as f32, at.elapsed());
-    let mut frame = Frame::new(W as i32, H as i32);
-    let mut g = Game::new();
-    let at = Instant::now();
-    let mut painter = render::Painter::new(&g.world.table);
-    println!("board painted in {:?}", at.elapsed());
-    let (mut sim, mut draw) = (Duration::ZERO, Duration::ZERO);
-    const N: u32 = 3600;
-    for n in 0..N {
-        let at = Instant::now();
-        watch(&mut g, &mut painter, n);
-        sim += at.elapsed();
-        let at = Instant::now();
-        painter.draw(&mut frame, &g, Lang::En, 0, false);
-        draw += at.elapsed();
-    }
-    println!("physics {:?}, table {:?} per frame (score {}, ball {})", sim / N, draw / N, g.score, g.ball);
-    let at = Instant::now();
-    for n in 0..300 {
-        title::render(&mut frame, n as f32 / 30.0, Lang::En, 0, false);
-    }
-    println!("title {:?} per frame", at.elapsed() / 300);
-    let at = Instant::now();
-    let mut g = Game::on(TableId::Odyssey);
-    let mut painter = render::Painter::new(&g.world.table);
-    painter.miniature();
-    println!("Zero Odyssey painted, and small, in {:?}", at.elapsed());
-    let at = Instant::now();
-    for n in 0..N {
-        watch(&mut g, &mut painter, n);
-        painter.draw(&mut frame, &g, Lang::En, 0, false);
-    }
-    println!("Zero Odyssey {:?} per frame (score {}, act {})", at.elapsed() / N, g.score, g.film.act);
-    let at = Instant::now();
-    println!("its overture: {} samples in {:?}", tune::overture().len(), at.elapsed());
-    let mut g = Game::on(TableId::Arcade);
-    let mut painter = render::Painter::new(&g.world.table);
-    let at = Instant::now();
-    for n in 0..N {
-        watch(&mut g, &mut painter, n);
-        painter.draw(&mut frame, &g, Lang::En, 0, false);
-    }
-    println!("Zero Arcade {:?} per frame (score {}, level {})", at.elapsed() / N, g.score, g.level);
-    let mut g = Game::on(TableId::Club);
-    let mut painter = render::Painter::new(&g.world.table);
-    let at = Instant::now();
-    for n in 0..N {
-        watch(&mut g, &mut painter, n);
-        painter.draw(&mut frame, &g, Lang::En, 0, false);
-    }
-    println!("Zero Club {:?} per frame (score {})", at.elapsed() / N, g.score);
-    let mut g = Game::on(TableId::Legends);
-    let mut painter = render::Painter::new(&g.world.table);
-    let at = Instant::now();
-    for n in 0..N {
-        watch(&mut g, &mut painter, n);
-        painter.draw(&mut frame, &g, Lang::En, 0, false);
-    }
-    println!("Zero Legends {:?} per frame (score {}, dragons {})", at.elapsed() / N, g.score, g.slain);
-    let mut g = Game::on(TableId::Stage);
-    let mut painter = render::Painter::new(&g.world.table);
-    let at = Instant::now();
-    for n in 0..N {
-        watch(&mut g, &mut painter, n);
-        painter.draw(&mut frame, &g, Lang::En, 0, false);
-    }
-    println!("Zero Stage {:?} per frame (score {}, encores {})", at.elapsed() / N, g.score, g.encores);
-}
-
-/// Prints the readings of the accelerometer for some seconds and marks the knocks: to find the thresholds and axes.
-fn imu_log(seconds: f32) {
-    let sensor = Sensor::find(Path::new(imu::DEVICES)).unwrap_or_else(|| fail("no accelerometer on this device"));
-    let mut detector = imu::Detector::new(Sense::Medium.threshold().unwrap_or(6.0));
-    let start = Instant::now();
-    println!("ms,x,y,z,knock_x,knock_y,knock_z");
-    while start.elapsed().as_secs_f32() < seconds && !gh0st::quit_requested() {
-        let Some(a) = sensor.read() else { fail("the accelerometer stopped answering") };
-        let knock = detector.feed(a, Instant::now()).map_or_else(|| ",,".to_owned(), |j| format!("{:.2},{:.2},{:.2}", j[0], j[1], j[2]));
-        println!("{},{:.2},{:.2},{:.2},{knock}", start.elapsed().as_millis(), a[0], a[1], a[2]);
-        std::thread::sleep(Duration::from_millis(10));
-    }
+fn write_wav(out: &Path, pcm: &[i16]) -> Result<(), String> {
+    std::fs::write(out, capture::wav(pcm)).map_err(|e| format!("{}: {e}", out.display()))
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    if let Some(seconds) = arg_value(&args, "--imu-log") {
-        return imu_log(seconds.parse().unwrap_or(10.0));
-    }
-    if let Some(out) = arg_value(&args, "--demo-wav") {
-        return std::fs::File::create(out).and_then(|mut f| f.write_all(&wav(tune::pcm()))).unwrap_or_else(|e| fail(&e.to_string()));
-    }
-    if let Some(out) = arg_value(&args, "--sfx-wav") {
-        return std::fs::File::create(out).and_then(|mut f| f.write_all(&wav(&sfx::reel()))).unwrap_or_else(|e| fail(&e.to_string()));
-    }
-    if let Some(out) = arg_value(&args, "--music-wav") {
-        let number = |name: &str, or: u64| arg_value(&args, name).and_then(|v| v.parse().ok()).unwrap_or(or);
-        let (pcm, bpm) = jukebox::compose(number("--genre", SYNTHWAVE as u64) as usize, number("--seed", 1));
-        println!("{bpm} bpm, {:.1} s", pcm.len() as f32 / RATE as f32);
-        return std::fs::File::create(out).and_then(|mut f| f.write_all(&wav(&pcm))).unwrap_or_else(|e| fail(&e.to_string()));
-    }
-    let lang = Lang::from_code(&arg_value(&args, "--lang").or_else(|| std::env::var("LANG").ok()).unwrap_or_default());
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cli = cli::parse(&args).unwrap_or_else(|e| fail(&format!("{e}\n{}", cli::USAGE)));
+    let lang = Lang::from_code(&cli.lang.or_else(|| std::env::var("LANG").ok()).unwrap_or_default());
     cjk::use_chinese(lang == Lang::Zh);
-    if let Some(out) = arg_value(&args, "--png") {
-        return capture(&args, &out, lang);
-    }
-    if args.iter().any(|a| a == "--bench") {
-        return bench();
-    }
-    run(lang, args.iter().any(|a| a == "--stats"));
+    let done = match cli.mode {
+        Mode::Play { stats } => return run(lang, stats),
+        Mode::Png(shot) => capture::capture(&shot, lang),
+        Mode::DemoWav(out) => write_wav(&out, tune::pcm()),
+        Mode::SfxWav(out) => write_wav(&out, &sfx::reel()),
+        Mode::MusicWav { out, genre, seed } => {
+            let (pcm, bpm) = jukebox::compose(genre, seed);
+            println!("{bpm} bpm, {:.1} s", pcm.len() as f32 / RATE as f32);
+            write_wav(&out, &pcm)
+        }
+        Mode::ImuLog(seconds) => capture::imu_log(seconds),
+        Mode::Bench => {
+            bench::bench();
+            Ok(())
+        }
+        Mode::Help => {
+            println!("{}", cli::USAGE);
+            Ok(())
+        }
+    };
+    done.unwrap_or_else(|e| fail(&e));
 }
 
 fn run(lang: Lang, stats: bool) {
@@ -732,10 +443,8 @@ fn run(lang: Lang, stats: bool) {
     if devices.is_empty() {
         eprintln!("zeroflipper: no keyboard found in /dev/input");
     }
-    // the tune is worked out aside, so that the first picture comes at once
-    std::thread::spawn(|| {
-        sfx::pcm(game::Cue::Flipper);
-    });
+    // the effects are built aside, so that the first picture comes at once
+    sfx::prewarm();
     let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
     let mut app = App::new(home, lang, Instant::now());
     app.sensor = Sensor::find(Path::new(imu::DEVICES));
@@ -747,8 +456,7 @@ fn run(lang: Lang, stats: bool) {
     let seed = std::time::UNIX_EPOCH.elapsed().map_or(1, |d| d.as_nanos() as u64);
     // the pieces are composed aside from now on
     let mut jukebox = Jukebox::new(app.table, app.genre(), seed);
-    // None while silent; Some(None) if no player program could be started
-    let mut mixer: Option<Option<Mixer>> = None;
+    let mut sound = audio::Output::default();
     let mut signals = Vec::new();
     let (mut next, mut last_key) = (Instant::now(), Instant::now());
     let mut drawn_still = false;
@@ -766,7 +474,7 @@ fn run(lang: Lang, stats: bool) {
         if !shell.behind && input::read(&mut devices, &mut keys) {
             if now.duration_since(last_key) >= IDLE && app.on_title() {
                 app.title_since = now; // the title wakes from its start, with its music
-                mixer = None;
+                sound.silence();
             }
             (last_key, drawn_still) = (now, false);
         }
@@ -775,7 +483,7 @@ fn run(lang: Lang, stats: bool) {
                 if let Some(h) = &app.home {
                     let dir = h.join("Pictures/Screenshots");
                     let name = format!("zeroflipper_{}.png", std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_millis()));
-                    if let Err(e) = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|()| png(&frame, &dir.join(name))) {
+                    if let Err(e) = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|()| capture::png(&frame, &dir.join(name))) {
                         eprintln!("zeroflipper: {e}");
                     }
                 }
@@ -812,8 +520,8 @@ fn run(lang: Lang, stats: bool) {
         // the effects are mixed into the tune
         let music = app.sound == Audio::All;
         if app.sound == Audio::Off || still || (!music && app.on_title()) {
-            mixer = None;
-        } else if let Some(m) = mixer.get_or_insert_with(Mixer::start) {
+            sound.silence();
+        } else if let Some(m) = sound.mixer(now) {
             // the title plays "Neon Drain", whose bars its show follows; the choice of the table, the tune of the table
             let choosing = app.choosing && app.game.is_none();
             let title = app.on_title() && !choosing;
@@ -825,12 +533,16 @@ fn run(lang: Lang, stats: bool) {
             }
             m.turn_to(wanted);
         }
+        if sound.give_up_notice() {
+            app.tell(app.lang.pick_owned("PAS DE LECTEUR AUDIO", "NO SOUND PLAYER"), now);
+        }
         let playing = !still && app.game.as_ref().is_some_and(|g| !g.over);
         shell.link.awake(!shell.behind && !idle && (playing || app.on_title()));
         if !playing || app.on_title() || listening.as_ref().is_some_and(|l| l.sense != app.sense) {
             listening = None;
         }
         if let Some(l) = listening.as_mut() {
+            // any key guards, P and B included: the guard is for the shock of the press, whichever key it is
             app.knocked |= l.knocked(now, keys.moved);
         } else if playing && !app.on_title() {
             listening = app.sensor.as_ref().and_then(|s| Listening::start(s, app.sense));
@@ -858,9 +570,7 @@ fn run(lang: Lang, stats: bool) {
             if let Some(g) = &app.game {
                 for s in &signals {
                     painter.react(s, g);
-                    if let Some(Some(m)) = &mixer {
-                        m.play(s.cue);
-                    }
+                    sound.play(s.cue);
                 }
             }
             signals.clear();
@@ -884,7 +594,7 @@ fn run(lang: Lang, stats: bool) {
         std::thread::sleep(next.saturating_duration_since(Instant::now()));
     }
     drop(listening);
-    drop(mixer); // no player left behind
+    drop(sound); // no player left behind
     app.record();
     // leave a black screen rather than the last picture
     screen.present(&Frame::new(W as i32, H as i32));
@@ -893,6 +603,7 @@ fn run(lang: Lang, stats: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jukebox::SYNTHWAVE;
 
     #[test]
     fn title_play_pause_help_and_back() {
@@ -927,6 +638,8 @@ mod tests {
         a.act(Action::Back, now);
         let b = App::new(Some(dir.clone()), Lang::Fr, now);
         assert_eq!((b.high(), b.lang, b.sound, b.calm, b.genre()), (4200, Lang::En, Audio::Effects, true, SYNTHWAVE + 1));
+        let kept = std::fs::read_dir(dir.join(".local/share/zeroflipper")).unwrap().count();
+        assert_eq!(kept, 1, "nothing left beside the score");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -947,18 +660,6 @@ mod tests {
     fn the_store_file_has_the_version_of_the_crate() {
         let store = include_str!("../app-builder.json");
         assert!(store.contains(&format!("\"version\": \"{}\"", env!("CARGO_PKG_VERSION"))));
-    }
-
-    #[test]
-    fn the_automatic_player_scores_on_every_table() {
-        for id in TABLES {
-            let mut g = Game::on(id);
-            for n in 0..60 * physics::FPS {
-                g.frame(autopilot(&g, n));
-                g.cues.clear();
-            }
-            assert!(g.score > 1000, "{id:?} {}", g.score);
-        }
     }
 
     #[test]

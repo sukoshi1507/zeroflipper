@@ -6,6 +6,8 @@
 
 use crate::table::{TableId, TABLES};
 use crate::tune;
+use std::borrow::Cow;
+use std::collections::VecDeque;
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
@@ -39,14 +41,15 @@ pub fn genre_name(table: TableId, genre: usize) -> &'static str {
 #[derive(Clone, Debug)]
 pub struct Track {
     pub id: u32,
-    pub pcm: Arc<Vec<i16>>,
+    /// Borrowed for ZeroFlipper's own tunes, which are kept once for the whole run; owned for a composed piece.
+    pub pcm: Arc<Cow<'static, [i16]>>,
     pub at: Arc<AtomicUsize>,
     pub bpm: u16,
 }
 
 impl Track {
-    pub fn new(id: u32, pcm: Vec<i16>, bpm: u16) -> Track {
-        Track { id, pcm: Arc::new(pcm), at: Arc::new(AtomicUsize::new(0)), bpm }
+    pub fn new(id: u32, pcm: impl Into<Cow<'static, [i16]>>, bpm: u16) -> Track {
+        Track { id, pcm: Arc::new(pcm.into()), at: Arc::new(AtomicUsize::new(0)), bpm }
     }
 }
 
@@ -84,21 +87,45 @@ struct Order {
     id: u32,
 }
 
-fn worker(orders: Receiver<Order>, done: Sender<(Slot, usize, Track)>) {
+/// The engine that writes a piece; [`compose`], or another in the tests.
+type Engine = fn(usize, u64) -> (Vec<i16>, u16);
+
+/// Puts an order in the queue in place of an older one for the same slot: quick presses of G or T would otherwise have
+/// every piece composed, to keep only the last.
+fn queue(waiting: &mut VecDeque<Order>, order: Order) {
+    waiting.retain(|w| w.slot != order.slot);
+    waiting.push_back(order);
+}
+
+fn worker(orders: Receiver<Order>, done: Sender<(Slot, usize, Track)>, engine: Engine) {
     // composing must not make the game stutter; the threads the engine starts inherit this
     // SAFETY: only lowers the priority of this thread.
     unsafe { libc::nice(10) };
-    for o in orders {
-        let (pcm, bpm) = match o.slot {
-            Slot::Own(TableId::Neon) => (tune::pcm().to_vec(), tune::BPM.round() as u16),
-            Slot::Own(TableId::Odyssey) => (tune::overture().to_vec(), tune::MARCH_BPM),
-            Slot::Own(TableId::Arcade) => (tune::coin().to_vec(), tune::COIN_BPM),
-            Slot::Own(TableId::Club) => (tune::last_call().to_vec(), tune::SWING_BPM),
-            Slot::Own(TableId::Legends) => (tune::old_stones().to_vec(), tune::JIG_BPM),
-            Slot::Own(TableId::Stage) => (tune::soundcheck().to_vec(), tune::ROCK_BPM),
-            _ => compose(o.genre, o.seed),
+    let mut waiting = VecDeque::new();
+    loop {
+        if waiting.is_empty() {
+            let Ok(order) = orders.recv() else { return };
+            queue(&mut waiting, order);
+        }
+        orders.try_iter().for_each(|order| queue(&mut waiting, order));
+        let Some(o) = waiting.pop_front() else { continue };
+        let track = match o.slot {
+            Slot::Own(TableId::Neon) => Track::new(o.id, tune::pcm(), tune::BPM.round() as u16),
+            Slot::Own(TableId::Odyssey) => Track::new(o.id, tune::overture(), tune::MARCH_BPM),
+            Slot::Own(TableId::Arcade) => Track::new(o.id, tune::coin(), tune::COIN_BPM),
+            Slot::Own(TableId::Club) => Track::new(o.id, tune::last_call(), tune::SWING_BPM),
+            Slot::Own(TableId::Legends) => Track::new(o.id, tune::old_stones(), tune::JIG_BPM),
+            Slot::Own(TableId::Stage) => Track::new(o.id, tune::soundcheck(), tune::ROCK_BPM),
+            // the engine is other people's code on a seed from the clock: if it fails, the game keeps what it has
+            _ => match std::panic::catch_unwind(|| engine(o.genre, o.seed)) {
+                Ok((pcm, bpm)) => Track::new(o.id, pcm, bpm),
+                Err(_) => {
+                    eprintln!("zeroflipper: no piece for genre {} and seed {}", o.genre, o.seed);
+                    continue;
+                }
+            },
         };
-        if done.send((o.slot, o.genre, Track::new(o.id, pcm, bpm))).is_err() {
+        if done.send((o.slot, o.genre, track)).is_err() {
             return;
         }
     }
@@ -134,7 +161,7 @@ impl Jukebox {
     pub fn new(table: TableId, genre: usize, seed: u64) -> Jukebox {
         let (orders, inbox) = channel();
         let (outbox, done) = channel();
-        std::thread::spawn(move || worker(inbox, outbox));
+        std::thread::spawn(move || worker(inbox, outbox, compose));
         let mut j = Jukebox { orders, done, genre: genre % GENRES, table, own: Default::default(), game: None, multiball: None, next_id: 0, seed };
         for t in TABLES {
             j.ask(Slot::Own(t), 0);
@@ -157,11 +184,15 @@ impl Jukebox {
         }
     }
 
-    /// The table and the genre of its games.
+    /// The table and the genre of its games. After another genre the pieces in hand play on until those of the new one
+    /// are ready; another table, or its own tune, lets them go.
     pub fn set(&mut self, table: TableId, genre: usize) {
-        if table != self.table || genre % GENRES != self.genre {
-            (self.table, self.genre) = (table, genre % GENRES);
-            (self.game, self.multiball) = (None, None);
+        let genre = genre % GENRES;
+        if table != self.table || genre != self.genre {
+            if table != self.table || genre == 0 {
+                (self.game, self.multiball) = (None, None);
+            }
+            (self.table, self.genre) = (table, genre);
             self.refresh();
         }
     }
@@ -239,5 +270,40 @@ mod tests {
         assert!(id(None, false) > 5 && id(None, true) != id(None, false));
         j.set(TableId::Odyssey, 0);
         assert_eq!(j.track(None, true).unwrap().id, 1);
+    }
+
+    #[test]
+    fn another_genre_keeps_the_piece_in_hand_and_another_table_drops_it() {
+        let mut j = Jukebox::new(TableId::Neon, SYNTHWAVE, 1);
+        j.game = Some((SYNTHWAVE, Track::new(99, vec![0; 8], 100)));
+        j.set(TableId::Neon, SYNTHWAVE + 1);
+        assert_eq!(j.track(None, false).unwrap().id, 99);
+        j.set(TableId::Odyssey, SYNTHWAVE + 1);
+        assert!(j.game.is_none());
+    }
+
+    #[test]
+    fn only_the_last_order_of_a_slot_waits() {
+        let order = |slot, id| Order { slot, genre: 1, seed: 0, id };
+        let mut waiting = VecDeque::new();
+        for (slot, id) in [(Slot::Game, 0), (Slot::Multiball, 1), (Slot::Game, 2), (Slot::Multiball, 3)] {
+            queue(&mut waiting, order(slot, id));
+        }
+        assert_eq!(waiting.iter().map(|o| o.id).collect::<Vec<_>>(), [2, 3]);
+    }
+
+    #[test]
+    fn a_panic_of_the_engine_does_not_end_the_composer() {
+        fn broken(_: usize, _: u64) -> (Vec<i16>, u16) {
+            panic!("broken on purpose")
+        }
+        let (orders, inbox) = channel();
+        let (outbox, done) = channel();
+        let thread = std::thread::spawn(move || worker(inbox, outbox, broken));
+        orders.send(Order { slot: Slot::Game, genre: 1, seed: 1, id: 0 }).unwrap();
+        orders.send(Order { slot: Slot::Own(TableId::Neon), genre: 0, seed: 2, id: 1 }).unwrap();
+        assert_eq!(done.recv_timeout(Duration::from_secs(30)).unwrap().2.id, 1);
+        drop(orders);
+        thread.join().unwrap();
     }
 }

@@ -20,10 +20,14 @@ png = "0.17"
 zeroaicomposer-core = { git = "https://github.com/sukoshi1507/zeroaicomposer", rev = "1ba5912d694ab116e0926b5387d73045cd341fe4" }
 zerostack-cardputer3d = { git = "https://github.com/sukoshi1507/zerostack-cardputer3d", rev = "fc0c72d3a9fea25af8796290022ae689b77675ac" }
 
+[lints.clippy]
+# the CI turns a warning into a failure
+all = "warn"
+
 [profile.release]
 # Small static binary for the device: link-time optimisation and no symbols.
 opt-level = 3
 lto = true
 codegen-units = 1
-panic = "abort"
 strip = true
+# panics unwind: one in the music engine ends a composition, not the game (see jukebox.rs)

@@ -941,11 +941,13 @@ impl Game {
     /// A ball that found a place to sleep gets a push, unless the player is holding it on a flipper.
     fn unstick(&mut self, c: Controls) {
         let way = if self.frames.is_multiple_of(2) { 90.0 } else { -90.0 };
-        let upper: Vec<(bool, f32)> = self.world.flippers.iter().skip(2).map(|f| (if f.side > 0.0 { c.left } else { c.right }, f.pivot.x)).collect();
+        // below this a held flipper of the bottom may be cradling it; around an upper one, within these
+        let bottom = self.world.flippers[0].pivot.y - 48.0;
+        let upper: Vec<(bool, Vec2, f32)> = self.world.flippers.iter().skip(2).map(|f| (if f.side > 0.0 { c.left } else { c.right }, f.pivot, f.len + 10.0)).collect();
         for b in &mut self.world.balls {
             let waiting = b.pos.x > LANE_X && b.pos.y > 560.0;
-            let cradled = upper.iter().any(|&(up, x)| up && (b.pos.x - x).abs() < 50.0) && b.pos.y > 270.0 && b.pos.y < 330.0;
-            let held = ((c.left || c.right) && b.pos.y > 500.0) || cradled;
+            let cradled = upper.iter().any(|&(up, pivot, reach)| up && (b.pos.x - pivot.x).abs() < reach && b.pos.y > pivot.y - 28.0 && b.pos.y < pivot.y + 32.0);
+            let held = ((c.left || c.right) && b.pos.y > bottom) || cradled;
             b.still = if b.vel.len() < 8.0 && b.held == 0 && !waiting && !held { b.still + 1 } else { 0 };
             if b.still > 3 * FPS {
                 (b.still, b.vel) = (0, vec2(way, -200.0));

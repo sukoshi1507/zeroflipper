@@ -296,9 +296,22 @@ fn all() -> Vec<Vec<i16>> {
     .into()
 }
 
+static ALL: OnceLock<Vec<Vec<i16>>> = OnceLock::new();
+
 pub fn pcm(cue: Cue) -> &'static [i16] {
-    static ALL: OnceLock<Vec<Vec<i16>>> = OnceLock::new();
     &ALL.get_or_init(all)[index(cue)]
+}
+
+/// The piece of a cue if the effects are built already.
+pub fn ready(cue: Cue) -> Option<&'static [i16]> {
+    ALL.get().map(|all| &all[index(cue)][..])
+}
+
+/// Builds the effects aside.
+pub fn prewarm() {
+    if ALL.get().is_none() {
+        std::thread::spawn(|| pcm(Cue::Flipper));
+    }
 }
 
 /// Every cue once, with a short silence between: to listen to them without playing.

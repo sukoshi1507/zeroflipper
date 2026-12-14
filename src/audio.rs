@@ -9,8 +9,9 @@ use crate::sfx;
 use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use zerostack_cardputer3d::synth::RATE;
 
@@ -108,7 +109,8 @@ fn feed(mut pipe: impl Write, orders: Receiver<Order>) {
     loop {
         loop {
             match orders.try_recv() {
-                Ok(Order::Effect(cue)) => desk.play(sfx::pcm(cue)),
+                // never waits for the effects to be built: the music would stop meanwhile
+                Ok(Order::Effect(cue)) => sfx::ready(cue).into_iter().for_each(|piece| desk.play(piece)),
                 Ok(Order::Tune(track)) => desk.turn_to(track),
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
@@ -136,6 +138,17 @@ pub struct Mixer {
     child: Child,
     orders: Sender<Order>,
     tune: Option<u32>,
+    /// The player takes nothing more: it has gone.
+    dead: Arc<AtomicBool>,
+}
+
+/// Raises the flag when the feeder ends, however it ends.
+struct Flag(Arc<AtomicBool>);
+
+impl Drop for Flag {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
 }
 
 impl Mixer {
@@ -147,8 +160,18 @@ impl Mixer {
         // SAFETY: a plain fcntl on a descriptor we own.
         unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_SETPIPE_SZ, 4096) };
         let (orders, inbox) = channel();
-        std::thread::spawn(move || feed(pipe, inbox));
-        Some(Mixer { child, orders, tune: None })
+        sfx::prewarm();
+        let dead = Arc::new(AtomicBool::new(false));
+        let flag = Flag(dead.clone());
+        std::thread::spawn(move || {
+            let _flag = flag;
+            feed(pipe, inbox);
+        });
+        Some(Mixer { child, orders, tune: None, dead })
+    }
+
+    pub fn alive(&self) -> bool {
+        !self.dead.load(Ordering::Relaxed)
     }
 
     /// The id of the tune playing.
@@ -173,6 +196,68 @@ impl Drop for Mixer {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// A player that lasted this long was a good one: the next failure is a new story.
+const SETTLED: Duration = Duration::from_secs(10);
+
+/// The wait before another try after `failures` in a row: 1 s, doubling up to half a minute.
+fn backoff(failures: u32) -> Duration {
+    Duration::from_secs((1u64 << failures.min(6).saturating_sub(1)).min(30))
+}
+
+/// The mixer as the game holds it: started when there is something to hear, started again, less and less often, when
+/// its player fails or cannot be started (PipeWire may still be coming up).
+#[derive(Default)]
+pub struct Output {
+    mixer: Option<(Mixer, Instant)>,
+    failures: u32,
+    retry: Option<Instant>,
+    told: bool,
+}
+
+impl Output {
+    /// The mixer, started if need be; `None` while there is no player.
+    pub fn mixer(&mut self, now: Instant) -> Option<&mut Mixer> {
+        if let Some((_, since)) = self.mixer.as_ref().filter(|(m, _)| !m.alive()) {
+            if now.duration_since(*since) >= SETTLED {
+                self.failures = 0;
+            }
+            self.mixer = None;
+            self.failed(now);
+        }
+        if self.mixer.is_none() && self.retry.is_none_or(|at| now >= at) {
+            match Mixer::start() {
+                Some(m) => self.mixer = Some((m, now)),
+                None => self.failed(now),
+            }
+        }
+        self.mixer.as_mut().map(|m| &mut m.0)
+    }
+
+    fn failed(&mut self, now: Instant) {
+        self.failures += 1;
+        self.retry = Some(now + backoff(self.failures));
+    }
+
+    /// True once, when the player has failed several times: time to tell the player of the game.
+    pub fn give_up_notice(&mut self) -> bool {
+        let tell = !self.told && self.failures >= 3;
+        self.told |= tell;
+        tell
+    }
+
+    /// The effect, if a player is there.
+    pub fn play(&self, cue: Cue) {
+        if let Some((m, _)) = &self.mixer {
+            m.play(cue);
+        }
+    }
+
+    /// No sound wanted: the player is stopped.
+    pub fn silence(&mut self) {
+        self.mixer = None;
     }
 }
 
@@ -210,6 +295,27 @@ mod tests {
         // dropping the orders ends the feeder
         drop(orders);
         feeder.join().unwrap();
+    }
+
+    #[test]
+    fn a_player_that_goes_is_noticed_and_tried_again_less_and_less_often() {
+        let (_orders, inbox) = channel::<Order>();
+        let dead = Arc::new(AtomicBool::new(false));
+        let flag = Flag(dead.clone());
+        std::thread::spawn(move || {
+            let _flag = flag;
+            feed(Sink(Arc::default(), 0), inbox);
+        })
+        .join()
+        .unwrap();
+        assert!(dead.load(Ordering::Relaxed));
+        assert_eq!([1, 2, 3, 6, 40].map(|n| backoff(n).as_secs()), [1, 2, 4, 30, 30]);
+        let mut out = Output::default();
+        let now = Instant::now();
+        for _ in 0..3 {
+            out.failed(now);
+        }
+        assert!(out.give_up_notice() && !out.give_up_notice());
     }
 
     #[test]
