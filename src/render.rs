@@ -940,8 +940,8 @@ impl Painter {
             }
         }
         // lightning between bumpers
-        let bolts: Vec<Bolt> = self.fx.bolts.clone();
-        for b in bolts {
+        for n in 0..self.fx.bolts.len() {
+            let b = self.fx.bolts[n];
             let (a, z) = (at(b.from.0, b.from.1), at(b.to.0, b.to.1));
             let mut last = a;
             for i in 1..=7 {
@@ -1153,10 +1153,7 @@ impl Painter {
                 let y = HUD + 2 + ((self.random() * (H as i32 - HUD - 8) as f32) as i32);
                 let shift = ((self.random() - 0.5) * 34.0) as i32;
                 for yy in y..y + 2 + k % 3 {
-                    let row: Vec<u32> = (0..W as i32).map(|x| f.at(x, yy).unwrap_or(0)).collect();
-                    for x in 0..W as i32 {
-                        f.put(x, yy, row[(x - shift).rem_euclid(W as i32) as usize]);
-                    }
+                    f.shift_row(yy, shift);
                     for x in 0..W as i32 {
                         f.light(x, yy, if k % 2 == 0 { CYAN } else { MAGENTA }, 0.16);
                     }

@@ -39,6 +39,10 @@ impl Framebuffer {
         if bpp != 16 || xres < W || yres < H {
             return Err(format!("{path} is {xres}x{yres} at {bpp} bpp: at least {W}x{H} at 16 bpp is needed"));
         }
+        // a row shorter than its pixels would end outside the mapping
+        if stride < xres * 2 {
+            return Err(format!("{path}: rows of {stride} bytes for {xres} pixels"));
+        }
         let file = OpenOptions::new().read(true).write(true).open(&path).map_err(|e| format!("cannot open {path}: {e}"))?;
         // SAFETY: a shared mapping of the framebuffer, whose size the driver gave; we only write to it.
         let map = unsafe { MmapOptions::new().len(stride * yres).map_mut(&file) }.map_err(|e| format!("cannot map {path}: {e}"))?;

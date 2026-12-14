@@ -10,6 +10,8 @@ use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{Circle, Line, PrimitiveStyle, Rectangle, Triangle};
 use embedded_graphics::text::{Baseline, Text};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use zerostack_cardputer3d::{mix, Surface};
 
 pub const W: usize = 320;
@@ -66,6 +68,34 @@ impl Font {
     }
 }
 
+/// The lit dots of a letter, row by row.
+type Dots = Vec<(i32, i32)>;
+
+/// The dots of a letter of the big font, as `logo` enlarges them: worked out once for each.
+fn dots(ch: char, put: impl FnOnce(&[(i32, i32)])) {
+    thread_local! {
+        static KEPT: RefCell<HashMap<(char, bool), Dots>> = RefCell::default();
+    }
+    KEPT.with(|kept| put(kept.borrow_mut().entry((ch, cjk::in_chinese())).or_insert_with(|| rasterise(ch))));
+}
+
+fn rasterise(ch: char) -> Dots {
+    let font = Font::Big;
+    let mut one = Frame::new(font.wide().max(font.advance('M')), font.height());
+    if cjk::is_wide(ch) {
+        let wide = font.wide();
+        // hard edged: a half tone would grow into a blot once enlarged
+        cjk::glyph(ch, wide, true, |dx, dy, cover| {
+            if cover > 110 {
+                one.put(dx, dy + (font.height() - wide) / 2, 0xffffff);
+            }
+        });
+    } else {
+        one.text(ch.encode_utf8(&mut [0u8; 4]), 0, 0, font, 0xffffff);
+    }
+    (0..one.h).flat_map(|y| (0..one.w).map(move |x| (x, y))).filter(|&(x, y)| one.px[(y * one.w + x) as usize] != 0).collect()
+}
+
 #[derive(Clone)]
 pub struct Frame {
     w: i32,
@@ -100,11 +130,32 @@ impl Frame {
             let row = &board.px[from..from + w];
             let out = &mut self.px[y as usize * w..(y as usize + 1) * w];
             let shift = dx.unsigned_abs() as usize;
+            // the columns the shake uncovers repeat the edge of the board
             match dx.signum() {
                 0 => out.copy_from_slice(row),
-                1 => out[shift..].copy_from_slice(&row[..w - shift]),
-                _ => out[..w - shift].copy_from_slice(&row[shift..]),
+                1 => {
+                    out[shift..].copy_from_slice(&row[..w - shift]);
+                    out[..shift].fill(row[0]);
+                }
+                _ => {
+                    out[..w - shift].copy_from_slice(&row[shift..]);
+                    out[w - shift..].fill(row[w - 1]);
+                }
             }
+        }
+    }
+
+    /// Copies the rows `top..bottom` of `src`, a picture of the same size.
+    pub fn rows(&mut self, src: &Frame, top: i32, bottom: i32) {
+        let (from, to) = ((top.max(0) * self.w) as usize, (bottom.min(self.h) * self.w) as usize);
+        self.px[from..to].copy_from_slice(&src.px[from..to]);
+    }
+
+    /// Turns row `y` round by `by` pixels to the right: a fault of the tube.
+    pub fn shift_row(&mut self, y: i32, by: i32) {
+        if (0..self.h).contains(&y) {
+            let w = self.w as usize;
+            self.px[y as usize * w..(y as usize + 1) * w].rotate_right(by.rem_euclid(self.w) as usize);
         }
     }
 
@@ -226,9 +277,7 @@ impl Frame {
     #[allow(clippy::too_many_arguments)]
     pub fn logo(&mut self, s: &str, x: i32, y: i32, scale: i32, edge: u32, colour: impl Fn(i32) -> u32, bob: impl Fn(usize) -> i32) {
         let font = Font::Big;
-        let mut one = Frame::new(font.wide().max(font.advance('M')), font.height());
-        let mut buffer = [0u8; 4];
-        let tall = one.h * scale;
+        let tall = font.height() * scale;
         let mut left = x - font.width(s) * scale / 2 - tall / 12;
         // shadow, then outline of the whole word, then the faces: an outline never covers the letter before
         let passes: [&[(i32, i32)]; 3] = [&[(2, 3)], &[(-1, 0), (1, 0), (0, -1), (0, 1)], &[(0, 0)]];
@@ -236,24 +285,10 @@ impl Frame {
         for (pass, offsets) in passes.iter().enumerate() {
             left = start;
             for (i, ch) in s.chars().enumerate() {
-                one.px.fill(0);
                 let wide = font.advance(ch);
-                if cjk::is_wide(ch) {
-                    // hard edged: a half tone would grow into a blot once enlarged
-                    cjk::glyph(ch, wide, true, |dx, dy, cover| {
-                        if cover > 110 {
-                            one.put(dx, dy + (font.height() - wide) / 2, 0xffffff);
-                        }
-                    });
-                } else {
-                    one.text(ch.encode_utf8(&mut buffer), 0, 0, font, 0xffffff);
-                }
                 let top = y + bob(i);
-                for gy in 0..one.h {
-                    for gx in 0..one.w {
-                        if one.px[(gy * one.w + gx) as usize] == 0 {
-                            continue;
-                        }
+                dots(ch, |dots| {
+                    for &(gx, gy) in dots {
                         for k in 0..scale {
                             let row = gy * scale + k;
                             let slant = (tall - row) / 6;
@@ -267,7 +302,7 @@ impl Frame {
                             }
                         }
                     }
-                }
+                });
                 left += wide * scale;
             }
         }
@@ -345,5 +380,15 @@ mod tests {
         assert_eq!(view.at(1, 0), Some(0xffffff));
         view.window(&board, 5, 1);
         assert_eq!(view.at(2, 0), Some(0xffffff));
+        // shaken either way, nothing of the frame before stays at the edges
+        for dx in [-2, -1, 1, 2] {
+            view.rect(0, 0, 4, 2, 0xff0000);
+            view.window(&board, 0, dx);
+            assert!((0..4).all(|x| view.at(x, 0) == Some(0)), "{dx}");
+        }
+        view.window(&board, 5, 0);
+        view.shift_row(0, -1);
+        view.shift_row(9, 1);
+        assert_eq!((view.at(0, 0), view.at(1, 0)), (Some(0xffffff), Some(0)));
     }
 }

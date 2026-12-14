@@ -7,6 +7,7 @@ use crate::gfx::{Font, Frame, H, W};
 use crate::synthwave::{self as sw, CYAN, MAGENTA, NIGHT, VIOLET, YELLOW};
 use crate::tune;
 use crate::Lang;
+use std::sync::OnceLock;
 use zerostack_cardputer3d::demo::fx::copper;
 use zerostack_cardputer3d::demo::Timeline;
 use zerostack_cardputer3d::mix;
@@ -76,8 +77,23 @@ fn card_lines(scene: usize, lang: Lang, high: u32, sensor: bool) -> Vec<(String,
 /// Where the sky meets the floor on the title.
 const GROUND: i32 = 112;
 
+/// What never moves on the title, painted once: the sky with the ground under it, and the mountains on their own layer.
+fn still() -> &'static (Frame, Frame) {
+    static STILL: OnceLock<(Frame, Frame)> = OnceLock::new();
+    STILL.get_or_init(|| {
+        let (mut back, mut ridges) = (Frame::new(W as i32, H as i32), Frame::new(W as i32, H as i32));
+        sw::gradient(&mut back, 0, W as i32, 0, GROUND, &[NIGHT, 0x12062e, 0x2c0a50, 0x601068, 0xa82070]);
+        sw::gradient(&mut back, 0, W as i32, GROUND, H as i32, &[0x46085c, 0x14032c, 0x07010f]);
+        sw::rays(&mut back, 160, GROUND, 156, 0, W as i32, 62, MAGENTA, 0.65);
+        sw::mountains(&mut ridges, &[(0, 17), (21, 35), (40, 15), (58, 27), (82, 7), (104, 14), (118, 0)], GROUND, VIOLET);
+        sw::mountains(&mut ridges, &[(202, 0), (218, 13), (236, 6), (262, 30), (281, 14), (300, 37), (320, 19)], GROUND, VIOLET);
+        (back, ridges)
+    })
+}
+
 fn scenery(f: &mut Frame, t: f32, kick: f32) {
-    sw::gradient(f, 0, W as i32, 0, GROUND, &[NIGHT, 0x12062e, 0x2c0a50, 0x601068, 0xa82070]);
+    let (back, ridges) = still();
+    f.rows(back, 0, GROUND);
     sw::stars(f, 70, 0, W as i32, 0, 80, t);
     // a shooting star every few seconds
     let shot = (t / 3.7).fract();
@@ -90,10 +106,8 @@ fn scenery(f: &mut Frame, t: f32, kick: f32) {
     }
     f.glow(160, GROUND - 12, 96, 0xff2880, 0.3 + 0.2 * kick);
     sw::sun(f, 160, GROUND - 17, 47, GROUND, t, 1.0);
-    sw::mountains(f, &[(0, 17), (21, 35), (40, 15), (58, 27), (82, 7), (104, 14), (118, 0)], GROUND, VIOLET);
-    sw::mountains(f, &[(202, 0), (218, 13), (236, 6), (262, 30), (281, 14), (300, 37), (320, 19)], GROUND, VIOLET);
-    sw::gradient(f, 0, W as i32, GROUND, H as i32, &[0x46085c, 0x14032c, 0x07010f]);
-    sw::rays(f, 160, GROUND, 156, 0, W as i32, 62, MAGENTA, 0.65);
+    f.overlay(ridges, 0, 0);
+    f.rows(back, GROUND, H as i32);
     sw::bars(f, GROUND, 156, 0, 0, W as i32, 8, t * tune::BPM / 60.0, MAGENTA, 0.55 + 0.4 * kick);
     for x in 0..W as i32 {
         f.light(x, GROUND, 0xffb0e0, 0.9);
@@ -122,9 +136,8 @@ pub fn render(f: &mut Frame, t: f32, lang: Lang, high: u32, sensor: bool) {
         for k in 0..5 {
             let y = 10 + (k * 17 + (t * 60.0) as i32 * 7) % 34;
             let shift = if k % 2 == 0 { 7 } else { -5 };
-            let row: Vec<u32> = (0..W as i32).map(|x| f.at(x, y).unwrap_or(0)).collect();
+            f.shift_row(y, shift);
             for x in 0..W as i32 {
-                f.put(x, y, row[(x - shift).rem_euclid(W as i32) as usize]);
                 f.light(x, y + 1, CYAN, 0.18);
             }
         }

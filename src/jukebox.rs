@@ -30,6 +30,7 @@ const FOLK: usize = 4;
 const ROCK: usize = 15;
 const CELTIC: usize = 16;
 
+/// The name of a tune or of a style of the engine; names are not translated.
 pub fn genre_name(table: TableId, genre: usize) -> &'static str {
     match genre {
         0 => ["NEON DRAIN", "OPENING NIGHT", "INSERT COIN", "LAST CALL", "THE OLD STONES", "SOUNDCHECK"][table.index()],

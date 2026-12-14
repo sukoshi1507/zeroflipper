@@ -424,6 +424,7 @@ impl World {
                 _ => {}
             }
             let (q, _) = nearest(a, b, ball.pos);
+            // radius 1 though the tubes are drawn 3 wide: the ball may lap the glow by a pixel; the tables are tuned so
             let Some((n, hit)) = collide(ball, q, 1.0, Surface { bounce: 0.45, moving: STILL }) else { continue };
             match seg.kind {
                 Kind::Sling(i) if hit > 45.0 => {

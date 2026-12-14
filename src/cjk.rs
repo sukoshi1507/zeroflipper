@@ -31,6 +31,11 @@ pub fn use_chinese(yes: bool) {
     IN_CHINESE.store(yes, Ordering::Relaxed);
 }
 
+/// Whether the Han letters take their Chinese shapes.
+pub fn in_chinese() -> bool {
+    IN_CHINESE.load(Ordering::Relaxed)
+}
+
 /// Letters the small Latin fonts do not have: kana, Han, full width punctuation.
 pub fn is_wide(c: char) -> bool {
     c >= '\u{2e80}'

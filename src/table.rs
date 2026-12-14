@@ -95,6 +95,7 @@ impl TableId {
         TABLES.into_iter().find(|t| t.code() == c).unwrap_or_default()
     }
 
+    /// Painted and announced as it is in every language, the French "NÉON" included: it is a name.
     pub fn name(self) -> &'static str {
         ["NÉON", "ZERO ODYSSEY", "ZERO ARCADE", "ZERO CLUB", "ZERO LEGENDS", "ZERO STAGE"][self.index()]
     }
