@@ -916,6 +916,27 @@ mod tests {
     }
 
     #[test]
+    fn every_warp_lets_out_into_the_clear() {
+        for id in TABLES {
+            let t = Table::of(id);
+            for h in t.warps {
+                let p = vec2(h.exit.0, h.exit.1);
+                for s in &t.segments {
+                    let (q, _) = nearest(vec2(s.a.0, s.a.1), vec2(s.b.0, s.b.1), p);
+                    assert!((p - q).len() > BALL_R + 1.0, "{id:?} {s:?}");
+                }
+                for r in t.posts.iter().chain(&t.bumpers).chain([&t.saucer]) {
+                    assert!((p - vec2(r.x, r.y)).len() > BALL_R + r.r, "{id:?} {r:?}");
+                }
+                for i in (0..BRICKS).filter(|_| t.wall) {
+                    let (x, y) = brick(i);
+                    assert!((p - vec2(p.x.clamp(x, x + BRICK_W), p.y.clamp(y, y + BRICK_H))).len() > BALL_R, "{id:?} brick {i}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_hard_ball_breaks_a_shield_and_a_ship() {
         let mut w = World::new(Table::of(TableId::Odyssey));
         // from under the fortress, straight up through the squadron

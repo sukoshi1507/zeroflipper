@@ -4,7 +4,7 @@
 //! or hearing is put in [`Game::cues`].
 
 use crate::physics::{vec2, Event, Happened, Vec2, World, FPS};
-use crate::table::{Table, TableId, BRICKS, BRICK_COLS, DRAIN_Y, HEIGHT, KEYS, LANE_X, ROLLOVERS, SHIELDS, SHIPS, STONES, TARGETS};
+use crate::table::{SaucerRule, Table, TableId, BRICKS, BRICK_COLS, DRAIN_Y, HEIGHT, KEYS, LANE_X, ROLLOVERS, SHIELDS, SHIPS, STONES, TARGETS};
 
 pub const BALLS: u32 = 3;
 pub const VIEW_H: f32 = 170.0;
@@ -535,49 +535,6 @@ impl Game {
                 self.award(Cue::Spot, at, points);
                 self.cheer(8, at);
             }
-            Event::Saucer if self.world.table.id == TableId::Stage => {
-                self.shot(at);
-                self.bonus += 5;
-                self.light_next(at);
-                if !self.tilted {
-                    self.award(Cue::Backstage, at, if self.multiball { 10_000 } else { 2_000 });
-                    self.cheer(14, at);
-                }
-            }
-            Event::Saucer if self.world.table.id == TableId::Legends => {
-                self.shot(at);
-                self.bonus += 5;
-                self.light_next(at);
-                if !self.tilted {
-                    self.award(Cue::Well, at, 2_000);
-                    // a wish: one more rune
-                    let dark = self.stones_lit.iter().position(|lit| !lit);
-                    if let Some(i) = dark.filter(|_| !self.multiball && self.world.awake.is_none()) {
-                        self.say(Message::Wish);
-                        self.light_stone(i, at);
-                    } else if !self.world.kickback {
-                        self.world.kickback = true;
-                        self.say(Message::Kickback);
-                    }
-                }
-            }
-            Event::Saucer if self.world.table.id == TableId::Club => {
-                self.light_next(at);
-                self.shot(at);
-                self.bonus += 5;
-                if !self.tilted && !self.multiball && self.keys_lit == [true; KEYS] {
-                    // the whole keyboard is lit: the band sits down at the bar and plays
-                    self.keys_lit = [false; KEYS];
-                    self.award(Cue::Jam, at, 10_000);
-                    self.start_multiball();
-                    self.say(Message::Jam);
-                } else if !self.tilted {
-                    // a round at the bar, and the record turns the other way
-                    self.world.record_way = -self.world.record_way;
-                    self.say(Message::Scratch);
-                    self.award(Cue::Scratch, at, 2_000);
-                }
-            }
             Event::Key(i) => {
                 if self.multiball {
                     self.award(Cue::Key(i), at, 1_000);
@@ -598,44 +555,7 @@ impl Game {
                 self.shot(at);
                 self.award(Cue::Solo, at, 1_500);
             }
-            Event::Saucer if self.world.table.id == TableId::Arcade => {
-                self.light_next(at);
-                self.shot(at);
-                self.bonus += 5;
-                if !self.tilted {
-                    self.open_slot(at);
-                }
-            }
-            Event::Saucer if self.world.table.id == TableId::Odyssey => {
-                self.light_next(at);
-                self.shot(at);
-                self.bonus += 5;
-                // docking mends the ship: the kickback is armed again
-                if !self.tilted {
-                    self.say(if self.world.kickback { Message::Docked } else { Message::Kickback });
-                    self.world.kickback = true;
-                    self.award(Cue::Saucer, at, 1_500);
-                }
-            }
-            Event::Saucer => {
-                self.light_next(at);
-                self.shot(at);
-                self.bonus += 5;
-                if self.multiball {
-                    self.say(Message::SuperJackpot);
-                    self.shake = 10;
-                    self.award(Cue::SuperJackpot, at, 25_000);
-                } else if !self.tilted {
-                    self.award(Cue::Saucer, at, 1_000);
-                    self.locks += 1;
-                    if self.locks >= LOCKS {
-                        self.start_multiball();
-                    } else {
-                        self.say(Message::Lock(self.locks));
-                        self.cue(Cue::Lock, at, 0);
-                    }
-                }
-            }
+            Event::Saucer => self.caught(at),
             Event::Eject => {
                 self.shake = self.shake.max(6);
                 self.cue(Cue::Eject, at, 0);
@@ -708,6 +628,93 @@ impl Game {
                     }
                 }
                 self.core_flash = 20;
+            }
+        }
+    }
+
+    /// The hole has caught a ball: each table has its rule.
+    fn caught(&mut self, at: Vec2) {
+        match self.world.table.rule {
+            SaucerRule::Lock => {
+                self.light_next(at);
+                self.shot(at);
+                self.bonus += 5;
+                if self.multiball {
+                    self.say(Message::SuperJackpot);
+                    self.shake = 10;
+                    self.award(Cue::SuperJackpot, at, 25_000);
+                } else if !self.tilted {
+                    self.award(Cue::Saucer, at, 1_000);
+                    self.locks += 1;
+                    if self.locks >= LOCKS {
+                        self.start_multiball();
+                    } else {
+                        self.say(Message::Lock(self.locks));
+                        self.cue(Cue::Lock, at, 0);
+                    }
+                }
+            }
+            SaucerRule::Dock => {
+                self.light_next(at);
+                self.shot(at);
+                self.bonus += 5;
+                // docking mends the ship: the kickback is armed again
+                if !self.tilted {
+                    self.say(if self.world.kickback { Message::Docked } else { Message::Kickback });
+                    self.world.kickback = true;
+                    self.award(Cue::Saucer, at, 1_500);
+                }
+            }
+            SaucerRule::Slot => {
+                self.light_next(at);
+                self.shot(at);
+                self.bonus += 5;
+                if !self.tilted {
+                    self.open_slot(at);
+                }
+            }
+            SaucerRule::Bar => {
+                self.light_next(at);
+                self.shot(at);
+                self.bonus += 5;
+                if !self.tilted && !self.multiball && self.keys_lit == [true; KEYS] {
+                    // the whole keyboard is lit: the band sits down at the bar and plays
+                    self.keys_lit = [false; KEYS];
+                    self.award(Cue::Jam, at, 10_000);
+                    self.start_multiball();
+                    self.say(Message::Jam);
+                } else if !self.tilted {
+                    // a round at the bar, and the record turns the other way
+                    self.world.record_way = -self.world.record_way;
+                    self.say(Message::Scratch);
+                    self.award(Cue::Scratch, at, 2_000);
+                }
+            }
+            SaucerRule::Well => {
+                self.shot(at);
+                self.bonus += 5;
+                self.light_next(at);
+                if !self.tilted {
+                    self.award(Cue::Well, at, 2_000);
+                    // a wish: one more rune
+                    let dark = self.stones_lit.iter().position(|lit| !lit);
+                    if let Some(i) = dark.filter(|_| !self.multiball && self.world.awake.is_none()) {
+                        self.say(Message::Wish);
+                        self.light_stone(i, at);
+                    } else if !self.world.kickback {
+                        self.world.kickback = true;
+                        self.say(Message::Kickback);
+                    }
+                }
+            }
+            SaucerRule::Backstage => {
+                self.shot(at);
+                self.bonus += 5;
+                self.light_next(at);
+                if !self.tilted {
+                    self.award(Cue::Backstage, at, if self.multiball { 10_000 } else { 2_000 });
+                    self.cheer(14, at);
+                }
             }
         }
     }
@@ -943,10 +950,12 @@ impl Game {
         let way = if self.frames.is_multiple_of(2) { 90.0 } else { -90.0 };
         // below this a held flipper of the bottom may be cradling it; around an upper one, within these
         let bottom = self.world.flippers[0].pivot.y - 48.0;
-        let upper: Vec<(bool, Vec2, f32)> = self.world.flippers.iter().skip(2).map(|f| (if f.side > 0.0 { c.left } else { c.right }, f.pivot, f.len + 10.0)).collect();
+        let upper: Vec<(bool, Vec2, f32)> =
+            self.world.flippers.iter().skip(2).map(|f| (if f.side > 0.0 { c.left } else { c.right }, f.pivot, f.len + 10.0)).collect();
         for b in &mut self.world.balls {
             let waiting = b.pos.x > LANE_X && b.pos.y > 560.0;
-            let cradled = upper.iter().any(|&(up, pivot, reach)| up && (b.pos.x - pivot.x).abs() < reach && b.pos.y > pivot.y - 28.0 && b.pos.y < pivot.y + 32.0);
+            let cradled =
+                upper.iter().any(|&(up, pivot, reach)| up && (b.pos.x - pivot.x).abs() < reach && b.pos.y > pivot.y - 28.0 && b.pos.y < pivot.y + 32.0);
             let held = ((c.left || c.right) && b.pos.y > bottom) || cradled;
             b.still = if b.vel.len() < 8.0 && b.held == 0 && !waiting && !held { b.still + 1 } else { 0 };
             if b.still > 3 * FPS {

@@ -5,8 +5,8 @@
 
 use crate::game::{Game, Prize};
 use crate::gfx::{Font, Frame, H, W};
-use crate::synthwave::{self as sw};
-use crate::table::{brick, Kind, Table, BRICKS, BRICK_COLS, BRICK_H, BRICK_W, HEIGHT, LANE_X, MIDDLE};
+use crate::table::{brick, Table, BRICKS, BRICK_COLS, BRICK_H, BRICK_W, HEIGHT, LANE_X, MIDDLE};
+use crate::table_paint as paint;
 use crate::Lang;
 use zerostack_cardputer3d::mix;
 
@@ -97,49 +97,27 @@ pub fn backdrop(table: &Table) -> Frame {
             b.rect(x, y, 8, 8, if (x / 8 + y / 8) % 2 == 0 { 0x140c30 } else { 0x0c0820 });
         }
     }
-    for x in 0..W as i32 {
-        let k = ((x & !3) as f32 + 2.0 - 160.0) / 152.0;
-        let top = if k.abs() < 1.0 { 156.0 - 140.0 * (1.0 - k * k).sqrt() } else { 156.0 };
-        b.rect(x, 0, 1, top as i32, 0x000000);
-    }
-    for x in [0, 312] {
-        b.rect(x, 156, 8, h - 156, 0x000000);
-    }
+    // big pixels: the arch is read four columns at a time
+    paint::surround(&mut b, |x| (x & !3) as f32 + 2.0, |_| 0x000000);
     b.rect(LANE_X as i32 + 1, 165, 311 - LANE_X as i32, h - 165, 0x04040c);
-    for s in &table.segments {
-        match s.kind {
-            Kind::Wall => sw::halo(&mut b, s.a, s.b, 7.0, wall_colour((s.a.1 + s.b.1) / 2.0), 0.25),
-            Kind::Sling(_) => sw::halo(&mut b, s.a, s.b, 9.0, RED, 0.5),
-            _ => {}
-        }
-    }
+    paint::halos(&mut b, table, (7.0, 0.25), |s| wall_colour((s.a.1 + s.b.1) / 2.0), (9.0, RED, 0.5));
     b
 }
 
 pub fn front(table: &Table) -> Frame {
     let mut f = Frame::new(W as i32, HEIGHT as i32);
     let mx = MIDDLE as i32;
-    f.logo("ZERO", mx, 404, 2, 0x181048, |row| mix(bands(row, 40), NIGHT, 0.35), |_| 0);
-    f.logo("ARCADE", mx, 448, 1, 0x181048, |row| mix(bands(row, 20), NIGHT, 0.25), |_| 0);
+    paint::name(&mut f, [("ZERO", 404, 2), ("ARCADE", 448, 1)], 0x181048, bands, NIGHT, [0.35, 0.25]);
     sprite(&mut f, &HEART, mx - 62, 486, 2, 0x903048);
     sprite(&mut f, &STAR, mx + 48, 486, 2, 0x907820);
     f.centred("INSERT COIN", mx, 590, Font::Tiny, 0x9060d0);
-    for m in [false, true] {
-        let p = |x: f32, y: i32| ((if m { 2.0 * MIDDLE - x } else { x }) as i32, y);
-        f.triangle([p(56.0, 450), p(56.0, 500), p(82.0, 514)], 0x300818);
+    paint::slings(&mut f, 0x300818, |f, p| {
         for k in 0..4 {
             let (x, y) = p(59.0 + (k % 2) as f32 * 5.0, 464 + k * 10);
             f.rect(x - 2, y, 4, 4, 0x902038);
         }
-    }
-    for s in &table.segments {
-        match s.kind {
-            Kind::Wall => tiles(&mut f, s.a, s.b, wall_colour((s.a.1 + s.b.1) / 2.0)),
-            Kind::Sling(_) => tiles(&mut f, s.a, s.b, RED),
-            Kind::Gate => f.line((s.a.0 as i32, s.a.1 as i32), (s.b.0 as i32, s.b.1 as i32), 1, 0x7078a0),
-            Kind::Target(_) => {}
-        }
-    }
+    });
+    paint::segments(&mut f, table, |f, s| tiles(f, s.a, s.b, wall_colour((s.a.1 + s.b.1) / 2.0)), |f, s| tiles(f, s.a, s.b, RED), 0x7078a0);
     // the pipes: where one goes in, and where it comes out
     for w in table.warps {
         let (x, y) = (w.mouth.x as i32, w.mouth.y as i32);
@@ -295,6 +273,15 @@ pub fn button(f: &mut Frame, x: i32, y: i32, r: i32, i: usize, struck: f32) {
     f.disc(x, y, r - 1, mix(colour, 0x000000, 0.55));
     f.disc(x, y - 2 + sunk, r - 3, mix(colour, 0xffffff, struck));
     f.rect(x - 4, y - 6 + sunk, 4, 3, 0xffffff);
+}
+
+/// The colour of the row of the brick centred on (`x`, `y`): that of its sparks.
+pub fn brick_colour(x: f32, y: f32) -> u32 {
+    let away = |i: usize| {
+        let (bx, by) = brick(i);
+        (bx + BRICK_W / 2.0 - x).abs() + (by + BRICK_H / 2.0 - y).abs()
+    };
+    ROWS[(0..BRICKS).min_by(|&a, &b| away(a).total_cmp(&away(b))).unwrap_or(0) / BRICK_COLS]
 }
 
 /// What the level asks for, in one line.

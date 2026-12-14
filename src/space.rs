@@ -7,7 +7,8 @@
 use crate::game::Game;
 use crate::gfx::{Font, Frame, H, W};
 use crate::synthwave::{self as sw};
-use crate::table::{ship, Kind, Table, HEIGHT, LANE_X, MIDDLE, SHIELDS, SHIPS};
+use crate::table::{ship, Table, HEIGHT, LANE_X, MIDDLE, SHIELDS, SHIPS};
+use crate::table_paint as paint;
 use crate::Lang;
 use zerostack_cardputer3d::mix;
 
@@ -77,11 +78,7 @@ pub fn backdrop(table: &Table) -> Frame {
     sw::stars(&mut b, 220, 10, 280, 14, 560, 0.0);
     planet(&mut b);
     // outside the arch and the walls: the black of the picture house
-    for x in 0..W as i32 {
-        let k = (x as f32 - 160.0) / 152.0;
-        let top = if k.abs() < 1.0 { 156.0 - 140.0 * (1.0 - k * k).sqrt() } else { 156.0 };
-        b.rect(x, 0, 1, top as i32, 0x120306);
-    }
+    paint::surround(&mut b, |x| x as f32, |_| 0x120306);
     for x in [0, 312] {
         b.rect(x, 156, 8, h - 156, 0x0c0a08);
         // the perforations of a film
@@ -90,13 +87,7 @@ pub fn backdrop(table: &Table) -> Frame {
         }
     }
     sw::gradient(&mut b, LANE_X as i32 + 1, 311 - LANE_X as i32, 165, h, &[0x14100c, 0x060404]);
-    for s in &table.segments {
-        match s.kind {
-            Kind::Wall => sw::halo(&mut b, s.a, s.b, 7.0, TEAL, 0.30),
-            Kind::Sling(_) => sw::halo(&mut b, s.a, s.b, 10.0, RED, 0.6),
-            _ => {}
-        }
-    }
+    paint::halos(&mut b, table, (7.0, 0.30), |_| TEAL, (10.0, RED, 0.6));
     for (i, m) in table.bumpers.iter().enumerate() {
         b.glow(m.x as i32, m.y as i32, 28, [AMBER, TEAL, RED][i], 0.3);
     }
@@ -106,8 +97,7 @@ pub fn backdrop(table: &Table) -> Frame {
 pub fn front(table: &Table) -> Frame {
     let mut f = Frame::new(W as i32, HEIGHT as i32);
     let mx = MIDDLE as i32;
-    f.logo("ZERO", mx, 354, 2, 0x201008, |row| mix(metal(row, 40), DEEP, 0.3), |_| 0);
-    f.logo("ODYSSEY", mx, 406, 2, 0x201008, |row| mix(metal(row, 40), DEEP, 0.3), |_| 0);
+    paint::name(&mut f, [("ZERO", 354, 2), ("ODYSSEY", 406, 2)], 0x201008, metal, DEEP, [0.3, 0.3]);
     f.centred("A PINBALL PICTURE", mx, 452, Font::Tiny, 0xb08850);
     // a clapper board over the drain
     f.rect(mx - 13, 474, 27, 15, 0x202830);
@@ -117,44 +107,15 @@ pub fn front(table: &Table) -> Frame {
     }
     f.centred("TAKE 1", mx + 1, 478, Font::Tiny, 0xb0a890);
     f.centred("VOID", mx, 588, Font::Tiny, 0xa05040);
-    for m in [false, true] {
-        let p = |x: f32, y: i32| ((if m { 2.0 * MIDDLE - x } else { x }) as i32, y);
-        f.triangle([p(56.0, 450), p(56.0, 500), p(82.0, 514)], 0x2c0c0c);
-        for k in 1..5 {
-            f.line(p(57.0, 452 + k * 11), p(57.0 + k as f32 * 5.0, 452 + k * 13), 1, 0x802818);
-        }
-    }
-    for s in &table.segments {
-        let (a, b) = ((s.a.0.round() as i32, s.a.1.round() as i32), (s.b.0.round() as i32, s.b.1.round() as i32));
-        match s.kind {
-            Kind::Wall => {
-                f.line(a, b, 3, STEEL);
-                f.line(a, b, 1, 0xe0f4ff);
-            }
-            Kind::Sling(_) => sw::tube(&mut f, s.a, s.b, RED),
-            Kind::Gate => f.line(a, b, 1, 0x887860),
-            Kind::Target(_) => {}
-        }
-    }
+    paint::slings(&mut f, 0x2c0c0c, |f, p| paint::stripes(f, p, 0x802818));
+    paint::segments(&mut f, table, |f, s| paint::rail(f, s, STEEL, 0xe0f4ff), |f, s| sw::tube(f, s.a, s.b, RED), 0x887860);
     // rivets where the long plates join
-    for s in table.segments.iter().filter(|s| s.kind == Kind::Wall && (s.a.0 - s.b.0).hypot(s.a.1 - s.b.1) > 25.0) {
-        for (x, y) in [s.a, s.b] {
-            f.disc(x.round() as i32, y.round() as i32, 2, AMBER);
-        }
-    }
+    paint::studs(&mut f, table, AMBER);
     let bay = table.saucer;
-    f.disc(bay.x as i32, bay.y as i32, bay.r as i32 + 3, 0xa87830);
-    f.disc(bay.x as i32, bay.y as i32, bay.r as i32 + 1, 0x020308);
+    paint::cup(&mut f, bay, 3, 1, 0xa87830, 0x020308);
     f.centred("DOCK", bay.x as i32 - 2, bay.y as i32 - 24, Font::Tiny, 0xc8a060);
-    for x in [table.spinner_x.0 as i32 - 3, table.spinner_x.1 as i32 + 3] {
-        f.disc(x, table.spinner_y as i32, 2, CREAM);
-    }
-    for p in table.posts {
-        let (x, y, r) = (p.x as i32, p.y as i32, p.r as i32);
-        f.disc(x, y, r + 1, AMBER);
-        f.disc(x, y, r - 1, 0x302010);
-        f.disc(x - 1, y - 1, 1, 0xffffff);
-    }
+    paint::spinner_posts(&mut f, table, 3, CREAM);
+    paint::posts(&mut f, table.posts, AMBER, 0x302010, 0xffffff);
     f
 }
 

@@ -6,7 +6,8 @@
 use crate::game::{Game, HYPE_FULL};
 use crate::gfx::{Font, Frame, H, W};
 use crate::synthwave::{self as sw};
-use crate::table::{spot, Kind, Table, HEIGHT, LANE_X, MIDDLE, SPEAKERS, SPOT_R};
+use crate::table::{spot, Segment, Table, HEIGHT, LANE_X, MIDDLE, SPEAKERS, SPOT_R};
+use crate::table_paint as paint;
 use crate::Lang;
 use zerostack_cardputer3d::mix;
 
@@ -29,9 +30,17 @@ pub fn poster(row: i32, height: i32) -> u32 {
     }
 }
 
+/// Red on the left of the stage, blue on the right.
+fn side_colour(s: &Segment) -> u32 {
+    if (s.a.0 + s.b.0) / 2.0 < MIDDLE {
+        HOT
+    } else {
+        VOLT
+    }
+}
+
 pub fn backdrop(table: &Table) -> Frame {
     let h = HEIGHT as i32;
-    let mx = MIDDLE as i32;
     let mut b = Frame::new(W as i32, h);
     sw::gradient(&mut b, 0, 320, 0, h, &[0x08040c, 0x100814, 0x180a14, 0x14080c, 0x0a0408, 0x040204]);
     // a brick wall at the back, then the boards of the stage
@@ -49,22 +58,9 @@ pub fn backdrop(table: &Table) -> Frame {
         b.glow(x, y, r, c, k);
     }
     let canopy = |x: i32| mix(0x040204, 0x1c0c20, 0.5 + 0.5 * (x as f32 * 0.48).sin());
-    for x in 0..W as i32 {
-        let k = (x as f32 - 160.0) / 152.0;
-        let top = if k.abs() < 1.0 { 156.0 - 140.0 * (1.0 - k * k).sqrt() } else { 156.0 };
-        b.rect(x, 0, 1, top as i32, canopy(x));
-        if !(8..312).contains(&x) {
-            b.rect(x, 156, 1, h - 156, canopy(x));
-        }
-    }
+    paint::surround(&mut b, |x| x as f32, canopy);
     sw::gradient(&mut b, LANE_X as i32 + 1, 311 - LANE_X as i32, 165, h, &[0x100810, 0x040204]);
-    for s in &table.segments {
-        match s.kind {
-            Kind::Wall => sw::halo(&mut b, s.a, s.b, 8.0, if (s.a.0 + s.b.0) / 2.0 < mx as f32 { HOT } else { VOLT }, 0.24),
-            Kind::Sling(_) => sw::halo(&mut b, s.a, s.b, 10.0, AMP, 0.5),
-            _ => {}
-        }
-    }
+    paint::halos(&mut b, table, (8.0, 0.24), side_colour, (10.0, AMP, 0.5));
     for m in table.bumpers {
         b.glow(m.x as i32, m.y as i32, 28, WHITE, 0.14);
     }
@@ -74,46 +70,27 @@ pub fn backdrop(table: &Table) -> Frame {
 pub fn front(table: &Table) -> Frame {
     let mut f = Frame::new(W as i32, HEIGHT as i32);
     let mx = MIDDLE as i32;
-    f.logo("ZERO", mx, 414, 2, DARK, |row| mix(poster(row, 40), DARK, 0.28), |_| 0);
-    f.logo("STAGE", mx, 462, 2, DARK, |row| mix(poster(row, 40), DARK, 0.28), |_| 0);
+    paint::name(&mut f, [("ZERO", 414, 2), ("STAGE", 462, 2)], DARK, poster, DARK, [0.28, 0.28]);
     f.centred("ONE NIGHT ONLY", mx, 589, Font::Tiny, 0xa87858);
-    for m in [false, true] {
-        let p = |x: f32, y: i32| ((if m { 2.0 * MIDDLE - x } else { x }) as i32, y);
-        f.triangle([p(56.0, 450), p(56.0, 500), p(82.0, 514)], 0x301c04);
+    paint::slings(&mut f, 0x301c04, |f, p| {
         // a bolt
         f.line(p(63.0, 466), p(58.0, 482), 2, 0x906000);
         f.line(p(58.0, 482), p(68.0, 482), 2, 0x906000);
         f.line(p(68.0, 482), p(62.0, 497), 2, 0x906000);
-    }
-    for s in &table.segments {
-        let (a, b) = ((s.a.0.round() as i32, s.a.1.round() as i32), (s.b.0.round() as i32, s.b.1.round() as i32));
-        match s.kind {
-            Kind::Wall => sw::tube(&mut f, s.a, s.b, if (s.a.0 + s.b.0) / 2.0 < mx as f32 { HOT } else { VOLT }),
-            Kind::Sling(_) => sw::tube(&mut f, s.a, s.b, AMP),
-            Kind::Gate => f.line(a, b, 1, 0x806878),
-            Kind::Target(_) => {}
-        }
-    }
+    });
+    paint::segments(&mut f, table, |f, s| sw::tube(f, s.a, s.b, side_colour(s)), |f, s| sw::tube(f, s.a, s.b, AMP), 0x806878);
     // the dressing room: a star on its door
     let room = table.saucer;
     let (x, y) = (room.x as i32, room.y as i32);
-    f.disc(x, y, room.r as i32 + 4, AMP);
-    f.disc(x, y, room.r as i32 + 2, 0x100804);
+    paint::cup(&mut f, room, 4, 2, AMP, 0x100804);
     for k in 0..5 {
         let a = std::f32::consts::TAU * k as f32 / 5.0 - std::f32::consts::FRAC_PI_2;
         let p = |r: f32, d: f32| (x + ((a + d).cos() * r) as i32, y + ((a + d).sin() * r) as i32);
         f.triangle([p(21.0, 0.0), p(13.0, -0.28), p(13.0, 0.28)], 0xc08000);
     }
     f.centred("BACKSTAGE", x + 1, y + 24, Font::Tiny, 0xc89858);
-    for x in [table.spinner_x.0 as i32 - 3, table.spinner_x.1 as i32 + 3] {
-        f.disc(x, table.spinner_y as i32, 2, WHITE);
-    }
-    for p in table.posts {
-        let (x, y, r) = (p.x as i32, p.y as i32, p.r as i32);
-        f.disc(x, y, r + 1, 0x606878);
-        f.disc(x, y, r - 1, 0x202430);
-        f.disc(x - 1, y - 1, 1, WHITE);
-    }
+    paint::spinner_posts(&mut f, table, 3, WHITE);
+    paint::posts(&mut f, table.posts, 0x606878, 0x202430, WHITE);
     f
 }
 

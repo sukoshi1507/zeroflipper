@@ -214,8 +214,27 @@ pub fn ship(i: usize, secs: f32) -> ((f32, f32), f32) {
     ((MIDDLE + (i as f32 - 1.0) * 46.0 + SHIP_SWING * sin, SHIP_Y), SHIP_SWING * SHIP_RATE * cos)
 }
 
+/// What the hole does on a table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaucerRule {
+    /// Locks the ball: the third starts the multiball.
+    Lock,
+    /// Arms the kickback again.
+    Dock,
+    /// The mystery slot.
+    Slot,
+    /// Turns the record back, or starts the jam once the keyboard is lit.
+    Bar,
+    /// Lights a rune.
+    Well,
+    /// Cheers the crowd.
+    Backstage,
+}
+
 pub struct Table {
     pub id: TableId,
+    /// What a ball caught by the saucer does.
+    pub rule: SaucerRule,
     pub segments: Vec<Segment>,
     pub bumpers: [Round; 3],
     pub posts: &'static [Round],
@@ -339,6 +358,7 @@ impl Table {
         add((40.0, 292.0), (40.0, 322.0));
         Table {
             id: TableId::Neon,
+            rule: SaucerRule::Lock,
             segments,
             bumpers: BUMPERS,
             posts: &POSTS,
@@ -372,6 +392,7 @@ impl Table {
         add((262.0, 292.0), (262.0, 322.0));
         Table {
             id: TableId::Odyssey,
+            rule: SaucerRule::Dock,
             segments,
             bumpers: ODYSSEY_BUMPERS,
             posts: &ODYSSEY_POSTS,
@@ -405,6 +426,7 @@ impl Table {
         }
         Table {
             id: TableId::Arcade,
+            rule: SaucerRule::Slot,
             segments,
             bumpers: ARCADE_BUMPERS,
             posts: &ARCADE_POSTS,
@@ -439,6 +461,7 @@ impl Table {
         add((262.0, 292.0), (262.0, 322.0));
         Table {
             id: TableId::Club,
+            rule: SaucerRule::Bar,
             segments,
             bumpers: CLUB_BUMPERS,
             posts: &CLUB_POSTS,
@@ -474,6 +497,7 @@ impl Table {
         add((268.0, 232.0), (270.0, 270.0));
         Table {
             id: TableId::Legends,
+            rule: SaucerRule::Well,
             segments,
             bumpers: LEGEND_BUMPERS,
             posts: &LEGEND_POSTS,
@@ -508,6 +532,7 @@ impl Table {
         }
         Table {
             id: TableId::Stage,
+            rule: SaucerRule::Backstage,
             segments,
             bumpers: STAGE_BUMPERS,
             posts: &STAGE_POSTS,

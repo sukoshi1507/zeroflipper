@@ -11,9 +11,9 @@ mod arcade;
 mod audio;
 mod bench;
 mod capture;
-mod cli;
 mod chooser;
 mod cjk;
+mod cli;
 mod club;
 mod fb;
 mod game;
@@ -31,6 +31,7 @@ mod space;
 mod stage;
 mod synthwave;
 mod table;
+mod table_paint;
 mod title;
 mod tune;
 

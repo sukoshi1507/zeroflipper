@@ -145,18 +145,17 @@ pub fn find(english: &str) -> Option<(&'static str, &'static str)> {
 mod tests {
     use super::*;
 
-    const SOURCES: [&str; 10] = [
-        include_str!("arcade.rs"),
-        include_str!("chooser.rs"),
-        include_str!("club.rs"),
-        include_str!("legends.rs"),
-        include_str!("main.rs"),
-        include_str!("render.rs"),
-        include_str!("space.rs"),
-        include_str!("stage.rs"),
-        include_str!("title.rs"),
-        include_str!("game.rs"),
-    ];
+    /// Every source of the crate but this one: a new file is checked without being listed.
+    fn sources() -> Vec<(String, String)> {
+        let mut found: Vec<(String, String)> = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "rs") && p.file_name().is_some_and(|n| n != "i18n.rs"))
+            .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(&p).unwrap()))
+            .collect();
+        found.sort();
+        found
+    }
 
     /// The text between the quotes at the start of `s`, and what follows.
     fn literal(s: &str) -> Option<(&str, &str)> {
@@ -167,21 +166,32 @@ mod tests {
 
     #[test]
     fn every_text_of_the_game_has_its_japanese_and_chinese() {
-        let (mut seen, mut missing) = (0, Vec::new());
-        for source in SOURCES {
-            for call in ["pick(", "pick_owned(", " p(", "(p("] {
+        let (mut seen, mut missing, mut unread) = (0, Vec::new(), Vec::new());
+        for (file, source) in sources() {
+            // `p` is the short name of a closure that hands its two texts on to `pick_owned`, itself handing them to `pick`
+            for call in [".pick(", ".pick_owned(", " p(", "(p("] {
                 for (at, _) in source.match_indices(call) {
                     let rest = &source[at + call.len()..];
-                    let Some((_, rest)) = literal(rest) else { continue };
-                    let Some((english, _)) = rest.trim_start().strip_prefix(',').and_then(literal) else { continue };
-                    seen += 1;
-                    if find(english).is_none() {
-                        missing.push(english);
+                    let english = literal(rest).and_then(|(_, rest)| rest.trim_start().strip_prefix(',').and_then(literal));
+                    if let Some((english, _)) = english {
+                        seen += 1;
+                        if find(english).is_none() {
+                            missing.push(english.to_owned());
+                        }
+                        continue;
+                    }
+                    // a text that cannot be read here would go untranslated without a word: only the hand-on may pass
+                    let line = source[..at].lines().count();
+                    let around: String = source.lines().skip(line.saturating_sub(2)).take(2).collect();
+                    let hands_on = rest.trim_start().starts_with("fr, en)") && (around.contains("let p = ") || around.contains("fn pick_owned("));
+                    if call.starts_with('.') && !hands_on {
+                        unread.push(format!("{file}:{line}"));
                     }
                 }
             }
         }
         assert!(seen > 90, "{seen}");
+        assert!(unread.is_empty(), "a text is not two literals: {unread:#?}");
         assert!(missing.is_empty(), "{missing:#?}");
     }
 

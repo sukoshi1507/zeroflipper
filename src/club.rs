@@ -6,7 +6,8 @@
 use crate::game::{Game, KEYS_ALL};
 use crate::gfx::{Font, Frame, H, W};
 use crate::synthwave::{self as sw};
-use crate::table::{key, Kind, Table, HEIGHT, KEYS, LANE_X, MIDDLE};
+use crate::table::{key, Table, HEIGHT, KEYS, LANE_X, MIDDLE};
+use crate::table_paint as paint;
 use crate::Lang;
 use zerostack_cardputer3d::mix;
 
@@ -72,22 +73,9 @@ pub fn backdrop(table: &Table) -> Frame {
     fan(&mut b, mx, 506, 40.0, 112.0, GOLD, 0.30);
     // the velvet curtain outside the arch and beside the walls
     let fold = |x: i32| mix(0x20040a, 0x781428, 0.5 + 0.5 * (x as f32 * 0.55).sin());
-    for x in 0..W as i32 {
-        let k = (x as f32 - 160.0) / 152.0;
-        let top = if k.abs() < 1.0 { 156.0 - 140.0 * (1.0 - k * k).sqrt() } else { 156.0 };
-        b.rect(x, 0, 1, top as i32, fold(x));
-        if !(8..312).contains(&x) {
-            b.rect(x, 156, 1, h - 156, fold(x));
-        }
-    }
+    paint::surround(&mut b, |x| x as f32, fold);
     sw::gradient(&mut b, LANE_X as i32 + 1, 311 - LANE_X as i32, 165, h, &[0x180c08, 0x080402]);
-    for s in &table.segments {
-        match s.kind {
-            Kind::Wall => sw::halo(&mut b, s.a, s.b, 7.0, GOLD, 0.22),
-            Kind::Sling(_) => sw::halo(&mut b, s.a, s.b, 10.0, JADE, 0.5),
-            _ => {}
-        }
-    }
+    paint::halos(&mut b, table, (7.0, 0.22), |_| GOLD, (10.0, JADE, 0.5));
     for m in table.bumpers {
         b.glow(m.x as i32, m.y as i32, 28, GOLD, 0.25);
     }
@@ -111,39 +99,16 @@ pub fn front(table: &Table) -> Frame {
             }
         }
     }
-    f.logo("ZERO", mx, 414, 2, DARK, |row| mix(brass(row, 40), DARK, 0.28), |_| 0);
-    f.logo("CLUB", mx, 462, 2, DARK, |row| mix(brass(row, 40), DARK, 0.28), |_| 0);
+    paint::name(&mut f, [("ZERO", 414, 2), ("CLUB", 462, 2)], DARK, brass, DARK, [0.28, 0.28]);
     f.centred("LIVE EVERY NIGHT", mx, 588, Font::Tiny, 0xb08858);
-    for m in [false, true] {
-        let p = |x: f32, y: i32| ((if m { 2.0 * MIDDLE - x } else { x }) as i32, y);
-        f.triangle([p(56.0, 450), p(56.0, 500), p(82.0, 514)], 0x0c2c20);
-        for k in 1..5 {
-            f.line(p(57.0, 452 + k * 11), p(57.0 + k as f32 * 5.0, 452 + k * 13), 1, 0x2c7858);
-        }
-    }
-    for s in &table.segments {
-        let (a, b) = ((s.a.0.round() as i32, s.a.1.round() as i32), (s.b.0.round() as i32, s.b.1.round() as i32));
-        match s.kind {
-            Kind::Wall => {
-                f.line(a, b, 3, 0xa87830);
-                f.line(a, b, 1, 0xfff0c0);
-            }
-            Kind::Sling(_) => sw::tube(&mut f, s.a, s.b, JADE),
-            Kind::Gate => f.line(a, b, 1, 0x907858),
-            Kind::Target(_) => {}
-        }
-    }
+    paint::slings(&mut f, 0x0c2c20, |f, p| paint::stripes(f, p, 0x2c7858));
+    paint::segments(&mut f, table, |f, s| paint::rail(f, s, 0xa87830, 0xfff0c0), |f, s| sw::tube(f, s.a, s.b, JADE), 0x907858);
     // brass studs at the joints
-    for s in table.segments.iter().filter(|s| s.kind == Kind::Wall && (s.a.0 - s.b.0).hypot(s.a.1 - s.b.1) > 25.0) {
-        for (x, y) in [s.a, s.b] {
-            f.disc(x.round() as i32, y.round() as i32, 2, IVORY);
-        }
-    }
+    paint::studs(&mut f, table, IVORY);
     // the bar: a coaster, and a glass drawn beside it
     let bar = table.saucer;
     let (x, y) = (bar.x as i32, bar.y as i32);
-    f.disc(x, y, bar.r as i32 + 3, 0xa87830);
-    f.disc(x, y, bar.r as i32 + 1, 0x080402);
+    paint::cup(&mut f, bar, 3, 1, 0xa87830, 0x080402);
     f.triangle([(x - 8, y - 29), (x + 8, y - 29), (x, y - 20)], 0x784058);
     f.line((x - 8, y - 29), (x + 8, y - 29), 1, IVORY);
     f.line((x - 8, y - 29), (x, y - 20), 1, IVORY);
@@ -152,15 +117,8 @@ pub fn front(table: &Table) -> Frame {
     f.line((x - 4, y - 14), (x + 4, y - 14), 1, IVORY);
     f.disc(x + 2, y - 27, 1, JADE);
     f.centred("BAR", x + 1, y + 15, Font::Tiny, 0xc8a060);
-    for x in [table.spinner_x.0 as i32, table.spinner_x.1 as i32] {
-        f.disc(x, table.spinner_y as i32, 2, IVORY);
-    }
-    for p in table.posts {
-        let (x, y, r) = (p.x as i32, p.y as i32, p.r as i32);
-        f.disc(x, y, r + 1, GOLD);
-        f.disc(x, y, r - 1, 0x301c08);
-        f.disc(x - 1, y - 1, 1, 0xffffff);
-    }
+    paint::spinner_posts(&mut f, table, 0, IVORY);
+    paint::posts(&mut f, table.posts, GOLD, 0x301c08, 0xffffff);
     f
 }
 

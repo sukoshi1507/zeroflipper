@@ -14,8 +14,38 @@ use zerostack_cardputer3d::synth::RATE;
 
 /// The scenes `--png` knows.
 pub const SCENES: [&str; 32] = [
-    "title", "choose", "play", "pause", "over", "hit", "lock", "multiball", "jackpot", "kickback", "orbit", "tilt", "ship", "shield", "jump", "act", "finale",
-    "brick", "warp", "slot", "level", "record", "bar", "jam", "stone", "wake", "dragon", "fire", "slain", "speaker", "spot", "encore",
+    "title",
+    "choose",
+    "play",
+    "pause",
+    "over",
+    "hit",
+    "lock",
+    "multiball",
+    "jackpot",
+    "kickback",
+    "orbit",
+    "tilt",
+    "ship",
+    "shield",
+    "jump",
+    "act",
+    "finale",
+    "brick",
+    "warp",
+    "slot",
+    "level",
+    "record",
+    "bar",
+    "jam",
+    "stone",
+    "wake",
+    "dragon",
+    "fire",
+    "slain",
+    "speaker",
+    "spot",
+    "encore",
 ];
 
 pub fn wav(pcm: &[i16]) -> Vec<u8> {
@@ -44,7 +74,8 @@ pub fn png(frame: &Frame, path: &Path) -> Result<(), String> {
 
 /// A simple player for the captures: it launches, and flips when a ball comes down on a flipper.
 pub fn autopilot(g: &Game, n: u32) -> Controls {
-    let coming = |x0: f32, x1: f32, y0: f32, y1: f32| g.world.balls.iter().any(|b| b.vel.y > 0.0 && b.pos.x > x0 && b.pos.x < x1 && b.pos.y > y0 && b.pos.y < y1);
+    let coming =
+        |x0: f32, x1: f32, y0: f32, y1: f32| g.world.balls.iter().any(|b| b.vel.y > 0.0 && b.pos.x > x0 && b.pos.x < x1 && b.pos.y > y0 && b.pos.y < y1);
     // the two at the bottom: from just behind the pivot to the middle of the table
     let (left, right) = (g.world.flippers[0].pivot, g.world.flippers[1].pivot);
     // one higher up: along its length, from a little above to a little below
@@ -229,7 +260,6 @@ pub fn capture(shot: &Shot, lang: Lang) -> Result<(), String> {
     }
     png(&frame, &shot.out)
 }
-
 
 /// Prints the readings of the accelerometer for some seconds and marks the knocks: to find the thresholds and axes.
 pub fn imu_log(seconds: f32) -> Result<(), String> {

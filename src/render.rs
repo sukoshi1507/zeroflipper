@@ -15,7 +15,8 @@ use crate::physics::{Vec2, FLIPPER_BASE_R, FLIPPER_TIP_R};
 use crate::space;
 use crate::stage;
 use crate::synthwave::{self as sw, CYAN, MAGENTA, NIGHT, ORANGE, PINK, VIOLET, YELLOW};
-use crate::table::{Kind, Table, TableId, BUMPERS, HEIGHT, LANE_X, MIDDLE, OUTLANE_X, PLUNGER_Y, POSTS, ROLLOVERS, SAUCER, SPINNER_X, SPINNER_Y};
+use crate::table::{Kind, Table, TableId, BUMPERS, HEIGHT, LANE_X, MIDDLE, OUTLANE_X, PLUNGER_Y, POSTS, ROLLOVERS, SAUCER};
+use crate::table_paint as paint;
 use crate::tune;
 use crate::Lang;
 use zerostack_cardputer3d::mix;
@@ -26,8 +27,20 @@ const HUD: i32 = 12;
 const HORIZON: i32 = 300;
 const SUN_R: i32 = 78;
 
-/// The colours of what all tables share, in the dress of each.
-struct Look {
+/// The dress of a table: its pictures, and the colours of what all tables share. A new table fills every field.
+struct Dress {
+    backdrop: fn(&Table) -> Frame,
+    front: fn(&Table) -> Frame,
+    /// What moves behind the walls: (camera, shake, clock of the scenery).
+    sky: fn(&mut Frame, &Game, i32, i32, f32),
+    /// What lives on the table under the spinner and the balls, then over the bumpers: (camera, shake, clock).
+    under: fn(&mut Frame, &Game, i32, i32, f32),
+    features: fn(&mut Frame, &Game, i32, i32, f32),
+    bumper: fn(&mut Frame, Bump),
+    /// What the table asks for, in a line under the score.
+    objective: fn(&mut Frame, &Game, Lang) -> Option<String>,
+    /// The end of a game: (frames since, clock).
+    over: fn(&mut Frame, &Game, Lang, u32, f32),
     /// Chevrons of the launch lane, lit and dim.
     lane: (u32, u32),
     /// Flippers at rest: edge, body, shine.
@@ -42,9 +55,34 @@ struct Look {
     letters: fn(i32, i32) -> u32,
 }
 
-fn look(table: TableId) -> Look {
+/// A bumper to draw.
+struct Bump {
+    x: i32,
+    y: i32,
+    r: i32,
+    i: usize,
+    /// 1 just struck, fading to 0.
+    struck: f32,
+    t: f32,
+    frames: u32,
+    /// Where the music is in its beat, 0 to 1.
+    beat: f32,
+}
+
+/// Nothing of its own at this place.
+fn nothing(_: &mut Frame, _: &Game, _: i32, _: i32, _: f32) {}
+
+fn dress(table: TableId) -> Dress {
     match table {
-        TableId::Neon => Look {
+        TableId::Neon => Dress {
+            backdrop,
+            front,
+            sky: neon_sky,
+            under: neon_vortex,
+            features: nothing,
+            bumper: neon_bumper,
+            objective: |_, _, _| None,
+            over: neon_over,
             lane: (CYAN, 0x482880),
             flipper: (CYAN, 0xe01890, PINK),
             spinner: (PINK, CYAN),
@@ -53,7 +91,15 @@ fn look(table: TableId) -> Look {
             words: (PINK, CYAN, 0xa088e0),
             letters: sw::chrome,
         },
-        TableId::Odyssey => Look {
+        TableId::Odyssey => Dress {
+            backdrop: space::backdrop,
+            front: space::front,
+            sky: space::sky,
+            under: nothing,
+            features: space::features,
+            bumper: |f, b| space::moon(f, b.x, b.y, b.r, b.i, b.struck, b.t),
+            objective: |_, g, lang| Some(space::objective(g, lang)),
+            over: |f, g, lang, ended, _| space::credits(f, g, lang, ended),
             lane: (space::AMBER, 0x483018),
             flipper: (space::AMBER, 0xa82818, 0xff9060),
             spinner: (space::AMBER, space::TEAL),
@@ -62,7 +108,15 @@ fn look(table: TableId) -> Look {
             words: (space::AMBER, space::TEAL, 0xb0a088),
             letters: space::metal,
         },
-        TableId::Arcade => Look {
+        TableId::Arcade => Dress {
+            backdrop: arcade::backdrop,
+            front: arcade::front,
+            sky: arcade::sky,
+            under: nothing,
+            features: arcade::features,
+            bumper: |f, b| arcade::button(f, b.x, b.y, b.r, b.i, b.struck),
+            objective: |_, g, lang| Some(arcade::objective(g, lang)),
+            over: |f, g, lang, ended, _| arcade::over(f, g, lang, ended),
             lane: (arcade::LIME, 0x184020),
             flipper: (arcade::LIME, 0x208838, 0xc0ffc0),
             spinner: (arcade::GOLD, arcade::RED),
@@ -71,7 +125,15 @@ fn look(table: TableId) -> Look {
             words: (arcade::LIME, arcade::GOLD, 0xc0a0ff),
             letters: arcade::bands,
         },
-        TableId::Club => Look {
+        TableId::Club => Dress {
+            backdrop: club::backdrop,
+            front: club::front,
+            sky: club::sky,
+            under: nothing,
+            features: club::features,
+            bumper: |f, b| club::cymbal(f, b.x, b.y, b.r, b.i, b.struck, b.frames),
+            objective: |_, g, lang| Some(club::objective(g, lang)),
+            over: |f, g, lang, _, _| club::last_call(f, g, lang),
             lane: (club::GOLD, 0x483018),
             flipper: (club::GOLD, 0x682030, 0xf0a0a8),
             spinner: (club::IVORY, club::WINE),
@@ -80,7 +142,15 @@ fn look(table: TableId) -> Look {
             words: (club::GOLD, club::JADE, 0xc8b090),
             letters: club::brass,
         },
-        TableId::Legends => Look {
+        TableId::Legends => Dress {
+            backdrop: legends::backdrop,
+            front: legends::front,
+            sky: legends::sky,
+            under: nothing,
+            features: legends::features,
+            bumper: |f, b| legends::toadstool(f, b.x, b.y, b.r, b.i, b.struck),
+            objective: |_, g, lang| Some(legends::objective(g, lang)),
+            over: |f, g, lang, _, _| legends::the_end(f, g, lang),
             lane: (legends::LEAF, 0x203818),
             flipper: (legends::GILT, 0x285830, 0xb8f090),
             spinner: (legends::GILT, legends::LEAF),
@@ -89,7 +159,18 @@ fn look(table: TableId) -> Look {
             words: (legends::GILT, legends::RUNE, 0x90b880),
             letters: legends::gilt,
         },
-        TableId::Stage => Look {
+        TableId::Stage => Dress {
+            backdrop: stage::backdrop,
+            front: stage::front,
+            sky: stage::sky,
+            under: nothing,
+            features: stage::features,
+            bumper: |f, b| stage::drum(f, b.x, b.y, b.r, b.i, b.struck),
+            objective: |f, g, lang| {
+                stage::gauge(f, g, HUD);
+                Some(stage::objective(g, lang))
+            },
+            over: |f, g, lang, _, _| stage::show_over(f, g, lang),
             lane: (stage::AMP, 0x482008),
             flipper: (stage::WHITE, 0xb01828, 0xff9088),
             spinner: (stage::HOT, stage::VOLT),
@@ -201,25 +282,12 @@ fn backdrop(table: &Table) -> Frame {
         b.light(x, HORIZON + 1, MAGENTA, 0.5);
     }
     // outside the arch and the walls is night
-    for x in 0..W as i32 {
-        let k = (x as f32 - 160.0) / 152.0;
-        let top = if k.abs() < 1.0 { 156.0 - 140.0 * (1.0 - k * k).sqrt() } else { 156.0 };
-        b.rect(x, 0, 1, top as i32, 0x030108);
-    }
-    for x in [0, 312] {
-        b.rect(x, 156, 8, h - 156, 0x030108);
-    }
+    paint::surround(&mut b, |x| x as f32, |_| 0x030108);
     sw::stars(&mut b, 40, 0, 320, 0, 70, 1.0);
     // the launch lane
     sw::gradient(&mut b, LANE_X as i32 + 1, 311 - LANE_X as i32, 165, h, &[0x12052e, 0x06020f]);
     // the halos of the tubes
-    for s in &table.segments {
-        match s.kind {
-            Kind::Wall => sw::halo(&mut b, s.a, s.b, 9.0, wall_colour((s.a.1 + s.b.1) / 2.0), 0.55),
-            Kind::Sling(_) => sw::halo(&mut b, s.a, s.b, 10.0, ORANGE, 0.65),
-            _ => {}
-        }
-    }
+    paint::halos(&mut b, table, (9.0, 0.55), |s| wall_colour((s.a.1 + s.b.1) / 2.0), (10.0, ORANGE, 0.65));
     for (i, bumper) in BUMPERS.iter().enumerate() {
         b.glow(bumper.x as i32, bumper.y as i32, 30, [MAGENTA, CYAN, VIOLET][i], 0.45);
     }
@@ -233,8 +301,7 @@ fn front(table: &Table) -> Frame {
     sw::mountains(&mut f, &[(9, 20), (30, 44), (47, 22), (62, 31), (84, 6), (96, 0)], HORIZON, VIOLET);
     sw::mountains(&mut f, &[(206, 0), (220, 12), (240, 36), (256, 20), (273, 40), (LANE_X as i32, 17)], HORIZON, VIOLET);
     // the name on the floor, in chrome
-    f.logo("ZERO", mx, 345, 2, 0x501068, |row| mix(sw::chrome(row, 40), NIGHT, 0.22), |_| 0);
-    f.logo("FLIPPER", mx, 399, 2, 0x501068, |row| mix(sw::chrome(row, 40), NIGHT, 0.22), |_| 0);
+    paint::name(&mut f, [("ZERO", 345, 2), ("FLIPPER", 399, 2)], 0x501068, sw::chrome, NIGHT, [0.22, 0.22]);
     f.centred("OUTRUN THE DRAIN", mx, 445, Font::Tiny, 0x9860d0);
     for i in 0..3 {
         let y = 481 - i * 9;
@@ -243,36 +310,96 @@ fn front(table: &Table) -> Frame {
     }
     f.centred("DRAIN", mx, 588, Font::Tiny, 0xd04080);
     // the sling bodies, with their stripes
-    for m in [false, true] {
-        let p = |x: f32, y: i32| ((if m { 2.0 * MIDDLE - x } else { x }) as i32, y);
-        f.triangle([p(56.0, 450), p(56.0, 500), p(82.0, 514)], 0x22084a);
-        for k in 1..5 {
-            f.line(p(57.0, 452 + k * 11), p(57.0 + k as f32 * 5.0, 452 + k * 13), 1, 0x6a1c9c);
-        }
-    }
-    for s in &table.segments {
-        match s.kind {
-            Kind::Wall => sw::tube(&mut f, s.a, s.b, wall_colour((s.a.1 + s.b.1) / 2.0)),
-            Kind::Sling(_) => sw::tube(&mut f, s.a, s.b, ORANGE),
-            Kind::Gate => f.line((s.a.0 as i32, s.a.1 as i32), (s.b.0 as i32, s.b.1 as i32), 1, 0x8878c0),
-            Kind::Target(_) => {}
-        }
-    }
+    paint::slings(&mut f, 0x22084a, |f, p| paint::stripes(f, p, 0x6a1c9c));
+    paint::segments(&mut f, table, |f, s| sw::tube(f, s.a, s.b, wall_colour((s.a.1 + s.b.1) / 2.0)), |f, s| sw::tube(f, s.a, s.b, ORANGE), 0x8878c0);
     // the cup of the saucer, the posts of the spinner, the mouth of the kickback
-    let (x, y, r) = (SAUCER.x as i32, SAUCER.y as i32, SAUCER.r as i32);
-    f.disc(x, y, r + 3, VIOLET);
-    f.disc(x, y, r + 1, 0x05010e);
-    f.centred("LOCK", x + 1, y - 22, Font::Tiny, 0x9860d0);
-    for x in [SPINNER_X.0 as i32, SPINNER_X.1 as i32] {
-        f.disc(x, SPINNER_Y as i32, 2, 0xc8c0e8);
-    }
-    for p in POSTS {
-        let (x, y, r) = (p.x as i32, p.y as i32, p.r as i32);
-        f.disc(x, y, r + 1, MAGENTA);
-        f.disc(x, y, r - 1, 0x2a0a4c);
-        f.disc(x - 1, y - 1, 1, 0xffffff);
-    }
+    paint::cup(&mut f, SAUCER, 3, 1, VIOLET, 0x05010e);
+    f.centred("LOCK", SAUCER.x as i32 + 1, SAUCER.y as i32 - 22, Font::Tiny, 0x9860d0);
+    paint::spinner_posts(&mut f, table, 0, 0xc8c0e8);
+    paint::posts(&mut f, &POSTS, MAGENTA, 0x2a0a4c, 0xffffff);
     f
+}
+
+/// Neon behind the walls: the setting sun, throwing rays during a multiball, and the floor coming on the beat.
+fn neon_sky(f: &mut Frame, g: &Game, cam: i32, dx: i32, slow: f32) {
+    let mx = MIDDLE as i32 + dx;
+    let beat = (slow * tune::BPM / 60.0).fract();
+    let sun_y = HORIZON - 34 - cam;
+    // multiball: the sun throws turning rays
+    if g.multiball && sun_y > -130 {
+        for k in 0..12 {
+            let a = slow * 1.4 + k as f32 * std::f32::consts::TAU / 12.0;
+            for r in (SUN_R + 6..170).step_by(2) {
+                let (x, y) = (mx + (a.cos() * r as f32) as i32, sun_y + (a.sin() * r as f32) as i32);
+                if x > 9 && x < LANE_X as i32 && y < HORIZON - cam {
+                    let colour = if k % 2 == 0 { CYAN } else { MAGENTA };
+                    f.light(x, y, colour, 0.45 * (1.0 - r as f32 / 170.0) + 0.08);
+                    f.light(x + 1, y, colour, 0.2);
+                }
+            }
+        }
+    }
+    if cam < HORIZON {
+        let pulse = if g.multiball { 0.8 + 0.2 * (1.0 - beat) } else { 0.62 };
+        sw::sun(f, mx, sun_y, SUN_R, HORIZON - cam, slow, pulse);
+    }
+    if cam + H as i32 > HORIZON {
+        let grid = if g.tilted {
+            0xff1020
+        } else if g.multiball {
+            [MAGENTA, CYAN, YELLOW, VIOLET][(slow * tune::BPM / 60.0) as usize % 4]
+        } else {
+            MAGENTA
+        };
+        let speed = if g.multiball { 2.0 } else { 1.0 };
+        sw::bars(f, HORIZON, HEIGHT as i32, cam, 9 + dx, LANE_X as i32 + dx, 13, slow * speed * tune::BPM / 60.0, grid, 0.34 + 0.2 * (1.0 - beat));
+    }
+}
+
+/// The saucer of Neon: a vortex, with a lamp for each lock.
+fn neon_vortex(f: &mut Frame, g: &Game, cam: i32, dx: i32, t: f32) {
+    let (x, y) = (SAUCER.x.round() as i32 + dx, SAUCER.y.round() as i32 - cam);
+    if y <= -60 || y >= H as i32 + 60 {
+        return;
+    }
+    let holding = g.world.balls.iter().any(|b| b.held > 0);
+    let hot = holding || g.multiball;
+    f.glow(x, y, if hot { 30 } else { 18 }, if g.multiball { MAGENTA } else { VIOLET }, if hot { 0.6 + 0.4 * (1.0 - (t * 4.0).fract()) } else { 0.4 });
+    for k in 0..14 {
+        let turn = (t * if hot { 2.4 } else { 0.8 } + k as f32 / 14.0).fract();
+        let (a, r) = (k as f32 * 2.4 + t * if hot { 9.0 } else { 3.0 }, (1.0 - turn) * 15.0);
+        f.light(x + (a.cos() * r) as i32, y + (a.sin() * r) as i32, if k % 2 == 0 { CYAN } else { PINK }, turn);
+    }
+    for i in 0..LOCKS {
+        let lit = i < g.locks || g.multiball && g.frames % 16 < 8;
+        f.disc(x - 4 + 8 * i as i32, y + 18, 2, if lit { YELLOW } else { 0x3c1860 });
+    }
+}
+
+/// A bumper of Neon: rings of neon round a pulsing core, and a shock wave when struck.
+fn neon_bumper(f: &mut Frame, Bump { x, y, r, i, struck, t, beat, .. }: Bump) {
+    let colour = [MAGENTA, CYAN, VIOLET][i];
+    let r = r + (struck * 2.5) as i32;
+    if struck > 0.0 {
+        f.glow(x, y, 40, colour, struck);
+    }
+    f.disc(x, y, r, if struck > 0.6 { 0xffffff } else { colour });
+    f.disc(x, y, r - 3, 0x14052c);
+    f.disc(x, y, r - 5, mix(colour, 0xffffff, struck));
+    f.disc(x, y, r - 7, 0x14052c);
+    f.glow(x, y, r - 5, YELLOW, 0.5 + 0.5 * (1.0 - beat));
+    f.disc(x, y, 2, 0xffffff);
+    for k in 0..8 {
+        let a = t * (2.0 + i as f32 * 0.4) + k as f32 * std::f32::consts::FRAC_PI_4;
+        f.put(x + (a.cos() * (r - 1) as f32).round() as i32, y + (a.sin() * (r - 1) as f32).round() as i32, 0xffffff);
+    }
+}
+
+/// The end of a game on Neon.
+fn neon_over(f: &mut Frame, g: &Game, lang: Lang, _: u32, t: f32) {
+    let score = format!("{:08}", g.score);
+    let again = lang.pick("Espace : rejouer   Échap : titre", "Space: again   Esc: title");
+    card(f, &[("GAME OVER", Font::Big, PINK), (&score, Font::Big, YELLOW), (again, Font::Tiny, CYAN)], 50, t);
 }
 
 /// The great announcements, in chrome across the screen; the others go in a small card.
@@ -350,14 +477,8 @@ fn card(f: &mut Frame, lines: &[(&str, Font, u32)], y: i32, t: f32) {
 
 impl Painter {
     pub fn new(table: &Table) -> Painter {
-        let (back, front) = match table.id {
-            TableId::Neon => (backdrop(table), front(table)),
-            TableId::Odyssey => (space::backdrop(table), space::front(table)),
-            TableId::Arcade => (arcade::backdrop(table), arcade::front(table)),
-            TableId::Club => (club::backdrop(table), club::front(table)),
-            TableId::Legends => (legends::backdrop(table), legends::front(table)),
-            TableId::Stage => (stage::backdrop(table), stage::front(table)),
-        };
+        let dress = dress(table.id);
+        let (back, front) = ((dress.backdrop)(table), (dress.front)(table));
         Painter {
             table: table.id,
             back,
@@ -578,7 +699,7 @@ impl Painter {
                 self.flash(space::AMBER, 0.3);
             }
             Cue::Brick => {
-                let colour = [arcade::RED, arcade::GOLD, arcade::LIME][((at.1 - 168.0) / 11.0).clamp(0.0, 2.0) as usize];
+                let colour = arcade::brick_colour(at.0, at.1);
                 self.burst(at, 12, 130.0, colour);
                 self.wave(at, 14.0, colour);
             }
@@ -722,49 +843,9 @@ impl Painter {
         let beat = (slow * tune::BPM / 60.0).fract();
         let cam = g.camera.y.round() as i32;
         let dx = if g.shake > 0 { [2, -2, 1, -1][g.frames as usize % 4] } else { 0 };
-        let mx = MIDDLE as i32 + dx;
         f.window(&self.back, cam, dx);
-        let neon = self.table == TableId::Neon;
-        let dress = look(self.table);
-        // each table has its own height of sun: none at all on Odyssey
-        let sun_y = if neon { HORIZON - 34 - cam } else { -999 };
-        match self.table {
-            TableId::Neon => {}
-            TableId::Odyssey => space::sky(f, g, cam, dx, slow),
-            TableId::Arcade => arcade::sky(f, g, cam, dx, slow),
-            TableId::Club => club::sky(f, g, cam, dx, slow),
-            TableId::Legends => legends::sky(f, g, cam, dx, slow),
-            TableId::Stage => stage::sky(f, g, cam, dx, slow),
-        }
-        // multiball: the sun throws turning rays
-        if g.multiball && sun_y > -130 {
-            for k in 0..12 {
-                let a = slow * 1.4 + k as f32 * std::f32::consts::TAU / 12.0;
-                for r in (SUN_R + 6..170).step_by(2) {
-                    let (x, y) = (mx + (a.cos() * r as f32) as i32, sun_y + (a.sin() * r as f32) as i32);
-                    if x > 9 && x < LANE_X as i32 && y < HORIZON - cam {
-                        let colour = if k % 2 == 0 { CYAN } else { MAGENTA };
-                        f.light(x, y, colour, 0.45 * (1.0 - r as f32 / 170.0) + 0.08);
-                        f.light(x + 1, y, colour, 0.2);
-                    }
-                }
-            }
-        }
-        if neon && cam < HORIZON {
-            let pulse = if g.multiball { 0.8 + 0.2 * (1.0 - beat) } else { 0.62 };
-            sw::sun(f, mx, sun_y, SUN_R, HORIZON - cam, slow, pulse);
-        }
-        if neon && cam + H as i32 > HORIZON {
-            let grid = if g.tilted {
-                0xff1020
-            } else if g.multiball {
-                [MAGENTA, CYAN, YELLOW, VIOLET][(slow * tune::BPM / 60.0) as usize % 4]
-            } else {
-                MAGENTA
-            };
-            let speed = if g.multiball { 2.0 } else { 1.0 };
-            sw::bars(f, HORIZON, HEIGHT as i32, cam, 9 + dx, LANE_X as i32 + dx, 13, slow * speed * tune::BPM / 60.0, grid, 0.34 + 0.2 * (1.0 - beat));
-        }
+        let dress = dress(self.table);
+        (dress.sky)(f, g, cam, dx, slow);
         f.overlay(&self.front, cam, dx);
         let at = |x: f32, y: f32| (x.round() as i32 + dx, y.round() as i32 - cam);
         let seen = |y: i32| y > -60 && y < H as i32 + 60;
@@ -826,22 +907,7 @@ impl Painter {
                 }
             }
         }
-        // the saucer: a vortex, with a lamp for each lock
-        let (x, y) = at(SAUCER.x, SAUCER.y);
-        if neon && seen(y) {
-            let holding = g.world.balls.iter().any(|b| b.held > 0);
-            let hot = holding || g.multiball;
-            f.glow(x, y, if hot { 30 } else { 18 }, if g.multiball { MAGENTA } else { VIOLET }, if hot { 0.6 + 0.4 * (1.0 - (t * 4.0).fract()) } else { 0.4 });
-            for k in 0..14 {
-                let turn = (t * if hot { 2.4 } else { 0.8 } + k as f32 / 14.0).fract();
-                let (a, r) = (k as f32 * 2.4 + t * if hot { 9.0 } else { 3.0 }, (1.0 - turn) * 15.0);
-                f.light(x + (a.cos() * r) as i32, y + (a.sin() * r) as i32, if k % 2 == 0 { CYAN } else { PINK }, turn);
-            }
-            for i in 0..LOCKS {
-                let lit = i < g.locks || g.multiball && g.frames % 16 < 8;
-                f.disc(x - 4 + 8 * i as i32, y + 18, 2, if lit { YELLOW } else { 0x3c1860 });
-            }
-        }
+        (dress.under)(f, g, cam, dx, t);
         // the spinner: a blade seen turning
         let span = g.world.table.spinner_x;
         let (x, y) = at((span.0 + span.1) / 2.0, g.world.table.spinner_y);
@@ -890,61 +956,14 @@ impl Painter {
                 last = next;
             }
         }
-        // pop bumpers: neon rings around a pulsing core, and a shock wave when struck
+        // pop bumpers
         for (i, b) in g.world.table.bumpers.iter().enumerate() {
             let (x, y) = at(b.x, b.y);
-            if !seen(y) {
-                continue;
-            }
-            let struck = f32::from(g.bumper_flash[i]) / 8.0;
-            match self.table {
-                TableId::Neon => {}
-                TableId::Odyssey => {
-                    space::moon(f, x, y, b.r as i32, i, struck, t);
-                    continue;
-                }
-                TableId::Arcade => {
-                    arcade::button(f, x, y, b.r as i32, i, struck);
-                    continue;
-                }
-                TableId::Club => {
-                    club::cymbal(f, x, y, b.r as i32, i, struck, g.frames);
-                    continue;
-                }
-                TableId::Legends => {
-                    legends::toadstool(f, x, y, b.r as i32, i, struck);
-                    continue;
-                }
-                TableId::Stage => {
-                    stage::drum(f, x, y, b.r as i32, i, struck);
-                    continue;
-                }
-            }
-            let colour = [MAGENTA, CYAN, VIOLET][i];
-            let struck = f32::from(g.bumper_flash[i]) / 8.0;
-            let r = b.r as i32 + (struck * 2.5) as i32;
-            if struck > 0.0 {
-                f.glow(x, y, 40, colour, struck);
-            }
-            f.disc(x, y, r, if struck > 0.6 { 0xffffff } else { colour });
-            f.disc(x, y, r - 3, 0x14052c);
-            f.disc(x, y, r - 5, mix(colour, 0xffffff, struck));
-            f.disc(x, y, r - 7, 0x14052c);
-            f.glow(x, y, r - 5, YELLOW, 0.5 + 0.5 * (1.0 - beat));
-            f.disc(x, y, 2, 0xffffff);
-            for k in 0..8 {
-                let a = t * (2.0 + i as f32 * 0.4) + k as f32 * std::f32::consts::FRAC_PI_4;
-                f.put(x + (a.cos() * (r - 1) as f32).round() as i32, y + (a.sin() * (r - 1) as f32).round() as i32, 0xffffff);
+            if seen(y) {
+                (dress.bumper)(f, Bump { x, y, r: b.r as i32, i, struck: f32::from(g.bumper_flash[i]) / 8.0, t, frames: g.frames, beat });
             }
         }
-        match self.table {
-            TableId::Neon => {}
-            TableId::Odyssey => space::features(f, g, cam, dx, t),
-            TableId::Arcade => arcade::features(f, g, cam, dx, t),
-            TableId::Club => club::features(f, g, cam, dx, t),
-            TableId::Legends => legends::features(f, g, cam, dx, t),
-            TableId::Stage => stage::features(f, g, cam, dx, t),
-        }
+        (dress.features)(f, g, cam, dx, t);
         // the plunger, its spring and the power gauge
         let pull = (g.charge * 11.0) as i32;
         let (px, py) = at(303.0, PLUNGER_Y);
@@ -1122,17 +1141,7 @@ impl Painter {
         f.rect(W as i32 - 3, HUD + 4 + (g.camera.y * span) as i32, 2, (H as f32 * span) as i32, CYAN);
 
         // what the table asks for, under the score
-        let objective = match self.table {
-            TableId::Neon => None,
-            TableId::Odyssey => Some(space::objective(g, lang)),
-            TableId::Arcade => Some(arcade::objective(g, lang)),
-            TableId::Club => Some(club::objective(g, lang)),
-            TableId::Legends => Some(legends::objective(g, lang)),
-            TableId::Stage => {
-                stage::gauge(f, g, HUD);
-                Some(stage::objective(g, lang))
-            }
-        };
+        let objective = (dress.objective)(f, g, lang);
         if let Some(line) = objective.filter(|_| !g.over) {
             let w = Font::Tiny.width(&line) + 10;
             f.veil(MIDDLE as i32 - w / 2, HUD + 3, w, 10, 0x000000, 0.7);
@@ -1164,27 +1173,8 @@ impl Painter {
                 62,
                 t,
             );
-        } else if g.over && self.table == TableId::Odyssey {
-            space::credits(f, g, lang, self.fx.ended);
-        } else if g.over && self.table == TableId::Arcade {
-            arcade::over(f, g, lang, self.fx.ended);
-        } else if g.over && self.table == TableId::Club {
-            club::last_call(f, g, lang);
-        } else if g.over && self.table == TableId::Legends {
-            legends::the_end(f, g, lang);
-        } else if g.over && self.table == TableId::Stage {
-            stage::show_over(f, g, lang);
         } else if g.over {
-            card(
-                f,
-                &[
-                    ("GAME OVER", Font::Big, PINK),
-                    (&format!("{:08}", g.score), Font::Big, YELLOW),
-                    (lang.pick("Espace : rejouer   Échap : titre", "Space: again   Esc: title"), Font::Tiny, CYAN),
-                ],
-                50,
-                t,
-            );
+            (dress.over)(f, g, lang, self.fx.ended, t);
         } else if let Some(((text, colour), left)) = banner {
             announce(f, &text, colour, dress.letters, MESSAGE_FRAMES.saturating_sub(left), left, t);
         } else if let Some((m, _)) = g.message.filter(|(m, left)| !matches!(m, Message::Prize(_)) || *left <= MESSAGE_FRAMES - arcade::REEL_FRAMES) {

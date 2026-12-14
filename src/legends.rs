@@ -5,7 +5,8 @@
 use crate::game::{Game, STONES_ALL};
 use crate::gfx::{Font, Frame, H, W};
 use crate::synthwave::{self as sw};
-use crate::table::{dragon, Kind, Table, BREATH_REACH, DRAGON_R, HEIGHT, LANE_X, MIDDLE, STONES};
+use crate::table::{dragon, Segment, Table, BREATH_REACH, DRAGON_R, HEIGHT, LANE_X, MIDDLE, STONES};
+use crate::table_paint as paint;
 use crate::Lang;
 use zerostack_cardputer3d::mix;
 
@@ -70,22 +71,9 @@ pub fn backdrop(table: &Table) -> Frame {
         b.light(mx + (a.cos() * 82.0) as i32, 300 + (a.sin() * 46.0) as i32, RUNE, 0.25);
     }
     let canopy = |x: i32| mix(0x02100a, 0x14482a, 0.5 + 0.5 * ((x as f32 * 0.41).sin() * (x as f32 * 0.13).cos()));
-    for x in 0..W as i32 {
-        let k = (x as f32 - 160.0) / 152.0;
-        let top = if k.abs() < 1.0 { 156.0 - 140.0 * (1.0 - k * k).sqrt() } else { 156.0 };
-        b.rect(x, 0, 1, top as i32, canopy(x));
-        if !(8..312).contains(&x) {
-            b.rect(x, 156, 1, h - 156, canopy(x));
-        }
-    }
+    paint::surround(&mut b, |x| x as f32, canopy);
     sw::gradient(&mut b, LANE_X as i32 + 1, 311 - LANE_X as i32, 165, h, &[0x08140c, 0x020804]);
-    for s in &table.segments {
-        match s.kind {
-            Kind::Wall => sw::halo(&mut b, s.a, s.b, 7.0, LEAF, 0.20),
-            Kind::Sling(_) => sw::halo(&mut b, s.a, s.b, 10.0, RUNE, 0.45),
-            _ => {}
-        }
-    }
+    paint::halos(&mut b, table, (7.0, 0.20), |_| LEAF, (10.0, RUNE, 0.45));
     for m in table.bumpers {
         b.glow(m.x as i32, m.y as i32, 28, BERRY, 0.22);
     }
@@ -95,40 +83,29 @@ pub fn backdrop(table: &Table) -> Frame {
 pub fn front(table: &Table) -> Frame {
     let mut f = Frame::new(W as i32, HEIGHT as i32);
     let mx = MIDDLE as i32;
-    f.logo("ZERO", mx, 416, 2, NIGHT, |row| mix(gilt(row, 40), NIGHT, 0.30), |_| 0);
-    f.logo("LEGENDS", mx, 464, 1, NIGHT, |row| mix(gilt(row, 20), NIGHT, 0.20), |_| 0);
+    paint::name(&mut f, [("ZERO", 416, 2), ("LEGENDS", 464, 1)], NIGHT, gilt, NIGHT, [0.30, 0.20]);
     f.centred("ONCE UPON A BALL", mx, 589, Font::Tiny, 0x709858);
-    for m in [false, true] {
-        let p = |x: f32, y: i32| ((if m { 2.0 * MIDDLE - x } else { x }) as i32, y);
-        f.triangle([p(56.0, 450), p(56.0, 500), p(82.0, 514)], 0x0c2c24);
+    paint::slings(&mut f, 0x0c2c24, |f, p| {
         for k in 0..4 {
             let (x, y) = p(60.0 + (k % 2) as f32 * 6.0, 465 + k * 10);
             f.disc(x, y, 2, 0x286858);
         }
-    }
-    for s in &table.segments {
-        let (a, b) = ((s.a.0.round() as i32, s.a.1.round() as i32), (s.b.0.round() as i32, s.b.1.round() as i32));
-        match s.kind {
-            // the walls are roots and branches, with a leaf here and there
-            Kind::Wall => {
-                f.line(a, b, 3, 0x68482c);
-                f.line(a, b, 1, 0xb89058);
-                let long = (s.a.0 - s.b.0).hypot(s.a.1 - s.b.1);
-                if long > 20.0 {
-                    for i in 1..(long / 17.0) as i32 + 1 {
-                        let k = i as f32 * 17.0 / long;
-                        let (x, y) = ((s.a.0 + (s.b.0 - s.a.0) * k) as i32, (s.a.1 + (s.b.1 - s.a.1) * k) as i32);
-                        let side = if i % 2 == 0 { 3 } else { -3 };
-                        f.disc(x + side, y, 2, LEAF);
-                        f.disc(x + side, y - 1, 1, 0xc8f8a0);
-                    }
-                }
+    });
+    // the walls are roots and branches, with a leaf here and there
+    let branch = |f: &mut Frame, s: &Segment| {
+        paint::rail(f, s, 0x68482c, 0xb89058);
+        let long = (s.a.0 - s.b.0).hypot(s.a.1 - s.b.1);
+        if long > 20.0 {
+            for i in 1..(long / 17.0) as i32 + 1 {
+                let k = i as f32 * 17.0 / long;
+                let (x, y) = ((s.a.0 + (s.b.0 - s.a.0) * k) as i32, (s.a.1 + (s.b.1 - s.a.1) * k) as i32);
+                let side = if i % 2 == 0 { 3 } else { -3 };
+                f.disc(x + side, y, 2, LEAF);
+                f.disc(x + side, y - 1, 1, 0xc8f8a0);
             }
-            Kind::Sling(_) => sw::tube(&mut f, s.a, s.b, RUNE),
-            Kind::Gate => f.line(a, b, 1, 0x688860),
-            Kind::Target(_) => {}
         }
-    }
+    };
+    paint::segments(&mut f, table, branch, |f, s| sw::tube(f, s.a, s.b, RUNE), 0x688860);
     // the well: a ring of stones
     let well = table.saucer;
     let (x, y) = (well.x as i32, well.y as i32);
@@ -139,15 +116,8 @@ pub fn front(table: &Table) -> Frame {
     }
     f.disc(x, y, well.r as i32 + 1, 0x041420);
     f.centred("WELL", x + 1, y + 17, Font::Tiny, 0x88b0c0);
-    for x in [table.spinner_x.0 as i32 - 3, table.spinner_x.1 as i32 + 3] {
-        f.disc(x, table.spinner_y as i32, 2, GILT);
-    }
-    for p in table.posts {
-        let (x, y, r) = (p.x as i32, p.y as i32, p.r as i32);
-        f.disc(x, y, r + 1, 0x806038);
-        f.disc(x, y, r - 1, 0xb89058);
-        f.disc(x - 1, y - 1, 1, 0xfff0c8);
-    }
+    paint::spinner_posts(&mut f, table, 3, GILT);
+    paint::posts(&mut f, table.posts, 0x806038, 0xb89058, 0xfff0c8);
     f
 }
 
